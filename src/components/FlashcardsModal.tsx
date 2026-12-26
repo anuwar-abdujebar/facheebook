@@ -161,6 +161,7 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.target instanceof Node) || !dialogRef.current?.contains(event.target)) return;
       if (event.key === ' ') { event.preventDefault(); setIsFlipped(prev => !prev); return; }
       if (event.key === 'ArrowLeft') { goToCard(currentIndex - 1); return; }
       if (event.key === 'ArrowRight') { goToCard(currentIndex + 1); return; }

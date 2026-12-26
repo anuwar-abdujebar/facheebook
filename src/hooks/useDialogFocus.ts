@@ -2,10 +2,21 @@ import { useEffect, useRef, type RefObject } from 'react';
 
 const FOCUSABLE_SELECTOR = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
+type OpenDialog = { element: HTMLElement; priority: number; focusInitial: () => void };
+const openDialogs: OpenDialog[] = [];
+
+function getTopDialog() {
+  return openDialogs.reduce<OpenDialog | undefined>(
+    (top, entry) => !top || entry.priority >= top.priority ? entry : top,
+    undefined,
+  );
+}
+
 export function useDialogFocus<T extends HTMLElement>(
   isOpen: boolean,
   onClose: () => void,
   dialogRef: RefObject<T | null>,
+  priority = 0,
 ): void {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -18,8 +29,15 @@ export function useDialogFocus<T extends HTMLElement>(
       dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
     ).filter((element) => element.getClientRects().length > 0);
 
-    (dialog.querySelector<HTMLElement>('[autofocus]') ?? getFocusableElements()[0] ?? dialog).focus();
+    const focusInitial = () => {
+      (dialog.querySelector<HTMLElement>('[autofocus]') ?? getFocusableElements()[0] ?? dialog).focus();
+    };
+    const entry = { element: dialog, priority, focusInitial };
+    openDialogs.push(entry);
+    if (getTopDialog() === entry) focusInitial();
+
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (getTopDialog() !== entry) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current();
@@ -45,7 +63,16 @@ export function useDialogFocus<T extends HTMLElement>(
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
-      if (previousFocus?.isConnected) previousFocus.focus();
+      const wasTop = getTopDialog() === entry;
+      openDialogs.splice(openDialogs.indexOf(entry), 1);
+      if (!wasTop) return;
+
+      const next = getTopDialog();
+      if (previousFocus?.isConnected && (!next || next.element.contains(previousFocus))) {
+        previousFocus.focus();
+      } else {
+        next?.focusInitial();
+      }
     };
-  }, [dialogRef, isOpen]);
+  }, [dialogRef, isOpen, priority]);
 }
