@@ -34,6 +34,7 @@ export interface CommunityMaterial {
   moderationNote: string | null;
   createdAt: string;
   attachments: CommunityMaterialAttachment[];
+  unavailableAttachments?: number;
   likes: number;
   userLiked: boolean;
   comments: CommunityMaterialComment[];
@@ -149,25 +150,36 @@ export async function loadCommunityMaterials(client: SupabaseClient, userId: str
     size_bytes: number;
     object_path: string;
   }>;
+  const unavailableByMaterial = new Map<string, number>();
   const signed = await Promise.all(attachments.map(async (attachment) => {
-    const { data: signedData, error: signedError } = await client.storage
-      .from(BUCKET_ID)
-      .createSignedUrl(attachment.object_path, 3600);
-    if (signedError) throw signedError;
-    return {
-      materialId: attachment.material_id,
-      attachment: {
-        id: attachment.id,
-        name: attachment.name,
-        mimeType: attachment.mime_type,
-        mediaKind: attachment.media_kind,
-        sizeBytes: attachment.size_bytes,
-        signedUrl: signedData.signedUrl,
-      } satisfies CommunityMaterialAttachment,
-    };
+    try {
+      const { data: signedData, error: signedError } = await client.storage
+        .from(BUCKET_ID)
+        .createSignedUrl(attachment.object_path, 3600);
+      if (signedError) throw signedError;
+      return {
+        materialId: attachment.material_id,
+        attachment: {
+          id: attachment.id,
+          name: attachment.name,
+          mimeType: attachment.mime_type,
+          mediaKind: attachment.media_kind,
+          sizeBytes: attachment.size_bytes,
+          signedUrl: signedData.signedUrl,
+        } satisfies CommunityMaterialAttachment,
+      };
+    } catch (error) {
+      console.error(`Could not create a signed URL for community attachment ${attachment.id}`, error);
+      unavailableByMaterial.set(
+        attachment.material_id,
+        (unavailableByMaterial.get(attachment.material_id) ?? 0) + 1,
+      );
+      return null;
+    }
   }));
   const byMaterial = new Map<string, CommunityMaterialAttachment[]>();
   for (const item of signed) {
+    if (!item) continue;
     const items = byMaterial.get(item.materialId) ?? [];
     items.push(item.attachment);
     byMaterial.set(item.materialId, items);
@@ -175,6 +187,7 @@ export async function loadCommunityMaterials(client: SupabaseClient, userId: str
   return materials.map((material) => ({
     ...material,
     attachments: byMaterial.get(material.id) ?? [],
+    unavailableAttachments: unavailableByMaterial.get(material.id) ?? 0,
     likes: likesByMaterial.get(material.id)?.count ?? 0,
     userLiked: likesByMaterial.get(material.id)?.userLiked ?? false,
     comments: commentsByMaterial.get(material.id) ?? [],

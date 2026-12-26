@@ -4,6 +4,13 @@ const config: CapacitorConfig = {
   appId: 'com.facheebook.app',
   appName: 'FacheeBook',
   webDir: 'dist',
+  plugins: {
+    SplashScreen: {
+      launchShowDuration: 2000,
+      androidSplashResourceName: 'splash',
+      showSpinner: false,
+    },
+  },
   server: {
     androidScheme: 'https',
   },

@@ -1,4 +1,6 @@
 import { Cloud, HardDrive, X } from 'lucide-react';
+import { useRef } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import type { StudySyncConflict } from '../utils/cloudStudySync';
 
 interface StudySyncConflictModalProps {
@@ -7,12 +9,18 @@ interface StudySyncConflictModalProps {
 }
 
 export function StudySyncConflictModal({ conflicts, onResolve }: StudySyncConflictModalProps) {
+  const dialogRef = useRef<HTMLElement>(null);
+  const keepChanges = () => onResolve(true);
+  // Background conflicts overlay study dialogs even if those finish mounting later.
+  useDialogFocus(true, keepChanges, dialogRef, 1);
   const collectionLabel = conflicts[0]?.collection === 'study_materials' ? 'Library material' : 'Study tip';
 
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6">
       <section
+        ref={dialogRef}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="sync-conflict-title"
         className="my-auto flex max-h-[min(90dvh,720px)] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
@@ -29,7 +37,7 @@ export function StudySyncConflictModal({ conflicts, onResolve }: StudySyncConfli
           </div>
           <button
             type="button"
-            onClick={() => onResolve(true)}
+            onClick={keepChanges}
             aria-label="Keep changes and close"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
@@ -64,7 +72,7 @@ export function StudySyncConflictModal({ conflicts, onResolve }: StudySyncConfli
           </button>
           <button
             type="button"
-            onClick={() => onResolve(true)}
+            onClick={keepChanges}
             className="min-h-11 rounded-xl bg-amber-500 px-4 text-sm font-bold text-slate-950 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
           >
             Keep changes

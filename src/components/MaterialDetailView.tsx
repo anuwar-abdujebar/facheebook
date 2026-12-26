@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { 
   ArrowLeft, BookOpen, Image, Video, FileText, Link2, 
   Download, Eye, CheckCircle2, Star, Edit3, Trash2, 
@@ -50,6 +50,27 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
   const [activeShortVideo, setActiveShortVideo] = useState<FileAttachment | null>(
     material.shortVideos.length > 0 ? material.shortVideos[0] : null
   );
+
+  useEffect(() => {
+    setSelectedPhoto((current) => current
+      ? material.photos.find((photo) => photo.id === current.id) ?? null
+      : null);
+    setSelectedDocPreview((current) =>
+      (current ? material.documents.find((document) => document.id === current.id) : undefined)
+      ?? material.documents[0]
+      ?? null
+    );
+    setActiveVideoLink((current) =>
+      (current ? material.videoLinks.find((link) => link.id === current.id) : undefined)
+      ?? material.videoLinks[0]
+      ?? null
+    );
+    setActiveShortVideo((current) =>
+      (current ? material.shortVideos.find((video) => video.id === current.id) : undefined)
+      ?? material.shortVideos[0]
+      ?? null
+    );
+  }, [material.id, material.documents, material.photos, material.shortVideos, material.videoLinks]);
 
   // Quiz state for this material
   const [quizIndex, setQuizIndex] = useState(0);

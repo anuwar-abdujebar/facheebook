@@ -310,7 +310,9 @@ textarea::placeholder {
 
 html { scroll-behavior: smooth; }
 body { padding-bottom: env(safe-area-inset-bottom); }
-button, input, select, textarea { font: inherit; }
+@layer base {
+  button, input, select, textarea { font: inherit; }
+}
 button { touch-action: manipulation; }
 button:disabled { opacity: .48; cursor: not-allowed; }
 input, select, textarea {

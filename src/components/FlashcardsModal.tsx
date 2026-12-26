@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { ReadingMaterial, Flashcard, FlashcardSRSData } from '../types';
 import { calculateNextReview, generateCardId } from '../utils/spacedRepetition';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import confetti from 'canvas-confetti';
 
 interface FlashcardsModalProps {
@@ -51,6 +52,10 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = ({
   const [sessionRatings, setSessionRatings] = useState<CardSessionState>({});
   const [isFinished, setIsFinished] = useState(false);
   const [xpEarnedThisSession, setXPEarnedThisSession] = useState(0);
+  const dialogRef = React.useRef<HTMLElement>(null);
+  const storageKey = `fachee_cardSRS_${singleMaterial?.id ?? 'all'}`;
+  const [hydratedStorageKey, setHydratedStorageKey] = useState<string | null>(null);
+  useDialogFocus(isOpen, onClose, dialogRef);
 
   const currentCard = cards[currentIndex];
   const currentSRS = cardSRS[currentCard?.id];
@@ -61,15 +66,20 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = ({
   // Reset the study session whenever a new deck is opened or the target changes.
   // Persisted SRS state is restored on open so a user can resume an unfinished deck.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setHydratedStorageKey(null);
+      return;
+    }
     setCurrentIndex(0);
     setIsFlipped(false);
     setSessionRatings({});
     setIsFinished(false);
     setXPEarnedThisSession(0);
+    setCardSRS({});
+    setHydratedStorageKey(null);
 
     try {
-      const raw = localStorage.getItem(`fachee_cardSRS_${singleMaterial?.id ?? 'all'}`);
+      const raw = localStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
@@ -79,17 +89,18 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = ({
     } catch {
       // Storage may be unavailable; fall back to an empty deck.
     }
-  }, [isOpen, singleMaterial?.id]);
+    setHydratedStorageKey(storageKey);
+  }, [isOpen, storageKey]);
 
   // Save cardSRS whenever it changes.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || hydratedStorageKey !== storageKey) return;
     try {
-      localStorage.setItem(`fachee_cardSRS_${singleMaterial?.id ?? 'all'}`, JSON.stringify(cardSRS));
+      localStorage.setItem(storageKey, JSON.stringify(cardSRS));
     } catch {
       // Storage may be unavailable.
     }
-  }, [cardSRS, isOpen, singleMaterial?.id]);
+  }, [cardSRS, hydratedStorageKey, isOpen, storageKey]);
 
   const goToCard = useCallback((index: number) => {
     if (index < 0 || index >= cards.length) return;
@@ -150,7 +161,7 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { onClose(); return; }
+      if (!(event.target instanceof Node) || !dialogRef.current?.contains(event.target)) return;
       if (event.key === ' ') { event.preventDefault(); setIsFlipped(prev => !prev); return; }
       if (event.key === 'ArrowLeft') { goToCard(currentIndex - 1); return; }
       if (event.key === 'ArrowRight') { goToCard(currentIndex + 1); return; }
@@ -161,16 +172,18 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, isFlipped, currentIndex, goToCard, handleRate]);
+  }, [isOpen, isFlipped, currentIndex, goToCard, handleRate]);
 
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm sm:p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="flashcards-title"
+        tabIndex={-1}
         className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-amber-300/20 bg-[#111619] shadow-2xl"
       >
         <header className="flex items-start justify-between gap-2 border-b border-slate-700/80 px-3 py-3 sm:gap-3 sm:px-6 sm:py-4">
@@ -201,25 +214,25 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = ({
           {cards.length === 0 ? (
             <div className="mx-auto flex max-w-md flex-col items-center py-8 text-center sm:py-12">
               <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-indigo-50 text-indigo-500"><BookOpen className="h-8 w-8" /></div>
-              <h3 className="text-lg font-extrabold text-slate-900">Your deck is waiting for takeaways</h3>
-              <p className="mt-2 text-sm leading-6 text-slate-500">Add key takeaways to a reading material first. FacheeBook turns each takeaway into a recall card automatically.</p>
+              <h3 className="text-lg font-extrabold text-slate-100">Your deck is waiting for takeaways</h3>
+              <p className="mt-2 text-sm leading-6 text-slate-300">Add key takeaways to a reading material first. FacheeBook turns each takeaway into a recall card automatically.</p>
               <button type="button" onClick={onClose} className="mt-5 min-h-11 rounded-xl bg-indigo-600 px-5 text-sm font-bold text-white transition hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">Back to materials</button>
             </div>
           ) : isFinished ? (
             <div className="mx-auto max-w-lg py-3 text-center sm:py-6">
               <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-amber-100 text-amber-700"><Award className="h-8 w-8" /></div>
-              <h3 className="text-xl font-extrabold text-slate-900 mb-2">Session Complete! 🎉</h3>
-              <p className="mt-2 text-sm text-slate-500">You reviewed {cards.length} card{cards.length !== 1 ? 's' : ''} and earned {xpEarnedThisSession} XP.</p>
+              <h3 className="text-xl font-extrabold text-slate-100 mb-2">Session Complete! 🎉</h3>
+              <p className="mt-2 text-sm text-slate-300">You reviewed {cards.length} card{cards.length !== 1 ? 's' : ''} and earned {xpEarnedThisSession} XP.</p>
               <div className="mt-5 flex gap-2">
                 <button type="button" onClick={handleRestart} className="flex-1 min-h-11 rounded-xl bg-indigo-600 px-5 text-sm font-bold text-white transition hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">Review Again</button>
-                <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-slate-200 px-5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">Done</button>
+                <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-slate-600 px-5 text-sm font-bold text-slate-200 transition hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">Done</button>
               </div>
             </div>
           ) : (
             <div className="space-y-4">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-semibold text-slate-600">Progress</span>
-                <span className="text-sm font-bold text-amber-700">{answeredCount}/{cards.length}</span>
+                <span className="text-sm font-semibold text-slate-300">Progress</span>
+                <span className="text-sm font-bold text-amber-300">{answeredCount}/{cards.length}</span>
               </div>
               <div className="h-2 w-full bg-slate-200 rounded-full overflow-hidden">
                 <div className="h-full bg-gradient-to-r from-amber-500 to-amber-300 rounded-full transition-all duration-300" style={{ width: `${progress}%` }} />
@@ -237,15 +250,15 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = ({
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em] sm:text-xs">
-                    <span className="max-w-[65%] truncate text-slate-500">{currentCard?.sourceMaterialTitle}</span>
-                    <span className={isFlipped ? 'text-emerald-700' : 'text-indigo-700'}>{isFlipped ? 'Answer' : 'Recall'}</span>
+                    <span className="max-w-[65%] truncate text-slate-300">{currentCard?.sourceMaterialTitle}</span>
+                    <span className={isFlipped ? 'text-emerald-300' : 'text-indigo-300'}>{isFlipped ? 'Answer' : 'Recall'}</span>
                   </div>
                   <div className="flex items-center justify-center">
                     <div className={`flex h-14 w-14 items-center justify-center rounded-full ${isFlipped ? 'bg-emerald-200 text-emerald-700' : 'bg-indigo-200 text-indigo-700'}`}>
                       {isFlipped ? <Lightbulb className="h-7 w-7" /> : <CircleHelp className="h-7 w-7" />}
                     </div>
                   </div>
-                  <p className="whitespace-pre-wrap break-words text-center text-lg font-bold leading-relaxed text-slate-800">{isFlipped ? currentCard?.back : currentCard?.front}</p>
+                  <p className="whitespace-pre-wrap break-words text-center text-lg font-bold leading-relaxed text-slate-100">{isFlipped ? currentCard?.back : currentCard?.front}</p>
                   <span className="text-xs text-slate-400">{isFlipped ? 'Tap to return to prompt' : 'Tap to reveal the answer'}</span>
                 </button>
               </div>
@@ -261,9 +274,9 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = ({
 
               {!isFlipped && cards.length > 1 && (
                 <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-                  <button type="button" disabled={currentIndex === 0} onClick={() => goToCard(currentIndex - 1)} className="flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 py-2 sm:gap-2 sm:px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-bold text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"><ChevronLeft className="h-4 w-4 shrink-0" /> Previous</button>
+                  <button type="button" disabled={currentIndex === 0} onClick={() => goToCard(currentIndex - 1)} className="flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 py-2 sm:gap-2 sm:px-4 rounded-xl border border-slate-600 hover:bg-slate-800 text-xs sm:text-sm font-bold text-slate-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"><ChevronLeft className="h-4 w-4 shrink-0" /> Previous</button>
                   <span className="whitespace-nowrap text-[10px] sm:text-xs font-bold text-slate-400">{currentIndex + 1} / {cards.length}</span>
-                  <button type="button" disabled={currentIndex + 1 >= cards.length} onClick={() => goToCard(currentIndex + 1)} className="flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 py-2 sm:gap-2 sm:px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs sm:text-sm font-bold text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">Next <ChevronRight className="h-4 w-4 shrink-0" /></button>
+                  <button type="button" disabled={currentIndex + 1 >= cards.length} onClick={() => goToCard(currentIndex + 1)} className="flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap px-2 py-2 sm:gap-2 sm:px-4 rounded-xl border border-slate-600 hover:bg-slate-800 text-xs sm:text-sm font-bold text-slate-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">Next <ChevronRight className="h-4 w-4 shrink-0" /></button>
                 </div>
               )}
 

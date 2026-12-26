@@ -39,6 +39,13 @@ export function xpForStreak(streakDays: number): number {
   return streakDays * 20;
 }
 
+function getLocalDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export const STANDARD_BADGES: Badge[] = [
   {
     id: 'first_material',
@@ -185,13 +192,17 @@ export function xpProgressPercent(gamification: UserGamification): number {
  */
 export function registerStudyActivity(gamification: UserGamification, now: string = new Date().toISOString()): UserGamification {
   const today = new Date(now);
-  const todayKey = today.toISOString().slice(0, 10);
-  const lastKey = gamification.lastStudyDate ? gamification.lastStudyDate.slice(0, 10) : undefined;
+  const todayKey = getLocalDateKey(today);
+  const lastStudyDate = gamification.lastStudyDate ? new Date(gamification.lastStudyDate) : null;
+  const lastKey = lastStudyDate && Number.isFinite(lastStudyDate.getTime())
+    ? getLocalDateKey(lastStudyDate)
+    : undefined;
 
   if (lastKey === todayKey) return gamification;
 
-  const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
-  const yesterdayKey = yesterday.toISOString().slice(0, 10);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayKey = getLocalDateKey(yesterday);
   const currentStreakDays = lastKey === yesterdayKey ? gamification.currentStreakDays + 1 : 1;
 
   return {

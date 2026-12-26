@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Calendar, Plus, ChevronLeft, ChevronRight, Clock,
   BookOpen, FileText, Award, X, CheckCircle2,
 } from 'lucide-react';
 import type { StudyCalendarEvent, CalendarEventType } from '../types';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 const EVENT_TYPE_CONFIG: Record<CalendarEventType, { label: string; color: string; dot: string; icon: any }> = {
   exam: { label: 'Exam', color: 'bg-rose-50 border-rose-200 text-rose-800', dot: 'bg-rose-500', icon: FileText },
@@ -25,6 +26,7 @@ export const StudyCalendar: React.FC<StudyCalendarProps> = ({
   onEditEvent,
   onDeleteEvent,
 }) => {
+  const addEventDialogRef = useRef<HTMLFormElement>(null);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedEvent, setSelectedEvent] = useState<StudyCalendarEvent | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -35,6 +37,7 @@ export const StudyCalendar: React.FC<StudyCalendarProps> = ({
   const [formStartTime, setFormStartTime] = useState('');
   const [formPriority, setFormPriority] = useState<'low' | 'medium' | 'high'>('medium');
   const [formDescription, setFormDescription] = useState('');
+  useDialogFocus(isAddModalOpen, () => setIsAddModalOpen(false), addEventDialogRef);
 
   const resetForm = () => {
     setFormTitle('');
@@ -231,10 +234,18 @@ export const StudyCalendar: React.FC<StudyCalendarProps> = ({
 
       {isAddModalOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) setIsAddModalOpen(false); }}>
-          <form onSubmit={handleSubmitEvent} className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl">
+          <form
+            ref={addEventDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="fb-event-dialog-title"
+            tabIndex={-1}
+            onSubmit={handleSubmitEvent}
+            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
+          >
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-lg font-extrabold text-slate-900">Add a study event</h3>
+                <h3 id="fb-event-dialog-title" className="text-lg font-extrabold text-slate-900">Add a study event</h3>
                 <p className="text-xs text-slate-500">Plan an exam, assignment, or focus session.</p>
               </div>
               <button type="button" onClick={() => { setIsAddModalOpen(false); resetForm(); }} className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700" aria-label="Close add event dialog">

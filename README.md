@@ -125,6 +125,7 @@ Apply the migrations from `supabase/migrations/` in this order using the Supabas
 6. `202610240003_community_material_media.sql`
 7. `202610240004_community_post_interactions.sql`
 8. `202612170001_immutable_student_profile_ids.sql`
+9. `202612180001_expand_facheebook_id_counter.sql`
 
 Community sharing requires a signed-in Supabase account and the community migrations. Local demo accounts do not publish community posts.
 
