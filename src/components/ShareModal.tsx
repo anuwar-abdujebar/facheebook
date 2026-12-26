@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { ReadingMaterial, StudyTip } from '../types';
 import confetti from 'canvas-confetti';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -12,6 +13,7 @@ interface ShareModalProps {
   materialToShare?: ReadingMaterial | null;
   allMaterials: ReadingMaterial[];
   allTips: StudyTip[];
+  importScope: string;
   onImportData: (materials: ReadingMaterial[], tips?: StudyTip[]) => { materialsAdded: number; tipsAdded: number };
   storageMode: 'local' | 'cloud';
   cloudReady: boolean;
@@ -29,6 +31,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   materialToShare,
   allMaterials,
   allTips,
+  importScope,
   onImportData,
   storageMode,
   cloudReady,
@@ -45,49 +48,27 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [copied, setCopied] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const fileReaderRef = useRef<FileReader | null>(null);
+  const importScopeRef = useRef(importScope);
+  importScopeRef.current = importScope;
   const [importStatus, setImportStatus] = useState<{ kind: 'success' | 'error' | 'info'; message: string } | null>(null);
   const [isImporting, setIsImporting] = useState(false);
+  useDialogFocus(isOpen, onClose, dialogRef);
 
   React.useEffect(() => {
-    if (!isOpen) return;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const focusableSelector = 'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const getFocusableElements = () => Array.from(
-      dialogRef.current?.querySelectorAll<HTMLElement>(focusableSelector) ?? []
-    ).filter((element) => element.getClientRects().length > 0);
+    const reader = fileReaderRef.current;
+    if (!reader) return;
+    fileReaderRef.current = null;
+    reader.abort();
+    setIsImporting(false);
+    setImportStatus({ kind: 'info', message: 'Import canceled because the active account changed.' });
+  }, [importScope]);
 
-    (getFocusableElements()[0] ?? dialogRef.current)?.focus();
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-
-      const focusableElements = getFocusableElements();
-      const first = focusableElements[0];
-      const last = focusableElements[focusableElements.length - 1];
-      if (!first || !last) {
-        event.preventDefault();
-        dialogRef.current?.focus();
-      } else if (event.shiftKey && (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !dialogRef.current?.contains(document.activeElement))) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      previousFocus?.focus();
-    };
-  }, [isOpen]);
+  React.useEffect(() => () => {
+    const reader = fileReaderRef.current;
+    fileReaderRef.current = null;
+    reader?.abort();
+  }, []);
 
   React.useEffect(() => {
     if (isOpen) {
@@ -209,12 +190,29 @@ Shared from FacheeBook Study Space`;
     }
     setIsImporting(true);
     setImportStatus({ kind: 'info', message: 'Reading and validating your backup…' });
+    const scopeAtStart = importScope;
     const reader = new FileReader();
+    fileReaderRef.current = reader;
     reader.onerror = () => {
+      if (fileReaderRef.current !== reader) return;
+      fileReaderRef.current = null;
       setIsImporting(false);
       setImportStatus({ kind: 'error', message: 'The file could not be read. Try another copy of the backup.' });
     };
+    reader.onabort = () => {
+      if (fileReaderRef.current !== reader) return;
+      fileReaderRef.current = null;
+      setIsImporting(false);
+      setImportStatus({ kind: 'info', message: 'Import canceled.' });
+    };
     reader.onload = () => {
+      if (fileReaderRef.current !== reader) return;
+      fileReaderRef.current = null;
+      if (importScopeRef.current !== scopeAtStart) {
+        setIsImporting(false);
+        setImportStatus({ kind: 'info', message: 'Import canceled because the active account changed.' });
+        return;
+      }
       try {
         const parsed: unknown = JSON.parse(String(reader.result ?? ''));
         let rawMaterials: unknown;

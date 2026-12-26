@@ -128,6 +128,7 @@ export default function App() {
   const [materials, setMaterials] = useState<ReadingMaterial[]>(INITIAL_READING_MATERIALS);
   const [tips, setTips] = useState<StudyTip[]>(INITIAL_STUDY_TIPS);
   const [dataLoaded, setDataLoaded] = useState(false);
+  const tipsPersistenceErrorAlertedRef = useRef(false);
   const [cloudReady, setCloudReady] = useState(false);
   const [cloudSyncError, setCloudSyncError] = useState('');
   const [isRetryingSync, setIsRetryingSync] = useState(false);
@@ -438,7 +439,10 @@ export default function App() {
   };
 
   // Daily Study Goal Tracker State
-  const [dailyGoal, setDailyGoal] = useState<DailyStudyGoal>(() => loadDailyGoal());
+  const [dailyGoal, setDailyGoal] = useState<DailyStudyGoal>(() => loadDailyGoal(dataScope));
+  useEffect(() => {
+    setDailyGoal(loadDailyGoal(dataScope));
+  }, [dataScope]);
 
   // Count a goal streak only on the first achievement of the current day.
   // Keeping this in one place makes manual edits and material progress behave consistently.
@@ -456,7 +460,7 @@ export default function App() {
   const handleUpdateDailyGoal = (updated: DailyStudyGoal) => {
     setDailyGoal((previous) => {
       const next = applyAchievementStreak(previous, updated);
-      saveDailyGoal(next);
+      saveDailyGoal(next, dataScope);
       return next;
     });
   };
@@ -609,7 +613,15 @@ export default function App() {
   }, [materials, dataLoaded, dataScope]);
 
   useEffect(() => {
-    if (dataLoaded) void saveTipsToDB(tips, dataScope);
+    if (!dataLoaded) return;
+    void saveTipsToDB(tips, dataScope).then(() => {
+      tipsPersistenceErrorAlertedRef.current = false;
+    }).catch((error: unknown) => {
+      console.error('Could not persist study tips on this device', error);
+      if (tipsPersistenceErrorAlertedRef.current) return;
+      tipsPersistenceErrorAlertedRef.current = true;
+      window.alert('Study tips could not be saved to this device. Your latest changes may be lost after reloading. Check available storage and try again.');
+    });
   }, [tips, dataLoaded, dataScope]);
 
   useEffect(() => {
@@ -884,7 +896,7 @@ export default function App() {
         ...previous,
         materialsReviewedIds: previous.materialsReviewedIds.filter((reviewedId) => reviewedId !== id),
       };
-      saveDailyGoal(next);
+      saveDailyGoal(next, dataScope);
       return next;
     });
     return null;
@@ -904,7 +916,7 @@ export default function App() {
             : prev.lastAchievedDate,
         };
         const next = applyAchievementStreak(prev, updatedGoal);
-        saveDailyGoal(next);
+        saveDailyGoal(next, dataScope);
         return next;
       });
     }
@@ -920,7 +932,7 @@ export default function App() {
               : prev.lastAchievedDate,
           };
           const next = applyAchievementStreak(prev, updatedGoal);
-          saveDailyGoal(next);
+          saveDailyGoal(next, dataScope);
           return next;
         }
         return prev;
@@ -1442,11 +1454,17 @@ export default function App() {
               }}
               onUpdateMaterial={(updated) => {
                 const previous = materials.find((item) => item.id === updated.id);
-                if (previous && (previous.pagesRead !== updated.pagesRead || previous.status !== updated.status)) {
+                const progressChanged = Boolean(previous && (
+                  previous.pagesRead !== updated.pagesRead || previous.status !== updated.status
+                ));
+                if (progressChanged) {
                   handleUpdateProgress(updated.id, updated.pagesRead, updated.status);
                 }
-                handleSaveMaterial(updated);
-                setSelectedMaterialDetail(updated);
+                const savedMaterial = progressChanged
+                  ? { ...updated, updatedAt: new Date().toISOString() }
+                  : updated;
+                handleSaveMaterial(savedMaterial);
+                setSelectedMaterialDetail(savedMaterial);
               }}
             />
           </Suspense>
@@ -2223,6 +2241,7 @@ export default function App() {
             materialToShare={materialToShare}
             allMaterials={materials}
             allTips={tips}
+            importScope={dataScope}
             onImportData={handleImportData}
             storageMode={!session?.user || isLocalDemoUser ? 'local' : 'cloud'}
             cloudReady={cloudReady}
