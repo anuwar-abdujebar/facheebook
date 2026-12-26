@@ -6,6 +6,7 @@ import { GoogleGenAI } from "@google/genai";
 import { rateLimit } from "express-rate-limit";
 import dotenv from "dotenv";
 import { resolvePublicSiteUrl } from "./serverConfig";
+import { normalizeMultipleChoiceAnswer } from "./src/utils/quizAnswers";
 
 // Load env files before any endpoint reads process.env.
 // `.env` holds shared defaults; `.env.local` holds developer secrets (e.g. GEMINI_API_KEY)
@@ -310,7 +311,7 @@ function normalizeQuiz(value: unknown) {
     if (!isJsonRecord(item)) return null;
     const type = item.type;
     const question = boundedText(item.question, 1_000);
-    const correctAnswer = typeof item.correctAnswer === "string" || typeof item.correctAnswer === "number"
+    let correctAnswer = typeof item.correctAnswer === "string" || typeof item.correctAnswer === "number"
       ? String(item.correctAnswer).trim()
       : "";
     const explanation = item.explanation === undefined ? "" : boundedText(item.explanation, 2_000);
@@ -326,10 +327,9 @@ function normalizeQuiz(value: unknown) {
       if (!Array.isArray(item.options) || item.options.length < 2 || item.options.length > 6) return null;
       options = item.options.map((option) => boundedText(option, 500) ?? "");
       if (options.some((option) => !option)) return null;
-      const answerIndex = /^\d+$/.test(correctAnswer)
-        ? Number(correctAnswer)
-        : options.findIndex((option) => option.toLowerCase() === correctAnswer.toLowerCase());
-      if (answerIndex < 0 || answerIndex >= options.length) return null;
+      const normalizedAnswer = normalizeMultipleChoiceAnswer(correctAnswer, options);
+      if (normalizedAnswer === null) return null;
+      correctAnswer = normalizedAnswer;
     } else if (type === "true_false" && !["true", "false", "0", "1", "a", "b"].includes(correctAnswer.toLowerCase())) {
       return null;
     }

@@ -1,6 +1,6 @@
 async function () {
   var start = Date.now();
-  var re = new RegExp('play again|generate another|try again|new quiz|question [0-9]|question:|submit|check answer', 'i');
+  var re = new RegExp('play again|generate another|new quiz|question\\s+[0-9]+\\s+of\\s+[0-9]+|next question|check answer|session complete', 'i');
   while (Date.now() - start < 100000) {
     await new Promise(function (r) { setTimeout(r, 2500); });
     var body = document.body.innerText;
