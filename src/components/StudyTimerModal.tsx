@@ -1,8 +1,9 @@
-import React, { useEffect } from 'react';
+import React, { useRef } from 'react';
 import {
   X, Play, Pause, RotateCcw, Clock, Coffee, Flame, Bell, BellOff,
   CheckCircle2, AlertCircle,
 } from 'lucide-react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface StudyTimerModalProps {
   isOpen: boolean;
@@ -31,14 +32,8 @@ export const StudyTimerModal: React.FC<StudyTimerModalProps> = ({
   notificationPermission,
   onEnableNotifications,
 }) => {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  const dialogRef = useRef<HTMLElement>(null);
+  useDialogFocus(isOpen, onClose, dialogRef);
 
   if (!isOpen) return null;
 
@@ -57,9 +52,11 @@ export const StudyTimerModal: React.FC<StudyTimerModalProps> = ({
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="study-timer-title"
+        tabIndex={-1}
         className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full p-5 sm:p-7 text-center space-y-5 max-h-[92dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150"
       >
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4 text-left">

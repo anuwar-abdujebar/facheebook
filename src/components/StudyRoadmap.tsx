@@ -120,9 +120,10 @@ export const StudyRoadmap: React.FC<StudyRoadmapProps> = ({
   // Helper to get ordered materials for a subject
   const getOrderedMaterialsForSubject = (subject: string): ReadingMaterial[] => {
     const subjectItems = materials.filter((m) => m.subject.trim().toLowerCase() === subject.trim().toLowerCase());
-    const orderList = customOrder[subject];
+    const storedOrder = customOrder[subject];
+    const orderList = Array.isArray(storedOrder) ? storedOrder : [];
 
-    if (!orderList || orderList.length === 0) {
+    if (orderList.length === 0) {
       return subjectItems;
     }
 

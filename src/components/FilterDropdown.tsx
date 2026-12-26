@@ -31,6 +31,7 @@ export function FilterDropdown<Value extends string>({
   const [menuMaxHeight, setMenuMaxHeight] = useState(288);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionsRef = useRef<HTMLDivElement>(null);
   const selectedIndex = options.findIndex((option) => option.value === value);
   const activeSelectionIndex = Math.max(0, selectedIndex);
   const selectedOption = options[activeSelectionIndex];
@@ -60,6 +61,11 @@ export function FilterDropdown<Value extends string>({
     document.addEventListener('pointerdown', closeOnOutsidePointer);
     return () => document.removeEventListener('pointerdown', closeOnOutsidePointer);
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    optionsRef.current?.children[activeIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, isOpen]);
 
   const chooseOption = (index: number) => {
     const option = options[index];
@@ -94,7 +100,11 @@ export function FilterDropdown<Value extends string>({
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       chooseOption(activeIndex);
-    } else if (event.key === 'Escape' || event.key === 'Tab') {
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      setIsOpen(false);
+    } else if (event.key === 'Tab') {
       setIsOpen(false);
     }
   };
@@ -128,6 +138,7 @@ export function FilterDropdown<Value extends string>({
       {isOpen && (
         <div
           id={`${id}-options`}
+          ref={optionsRef}
           role="listbox"
           aria-labelledby={labelId}
           className={`fb-filter-dropdown-options${opensAbove ? ' is-above' : ''}`}
