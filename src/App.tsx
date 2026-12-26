@@ -28,6 +28,7 @@ import { INITIAL_READING_MATERIALS, INITIAL_STUDY_TIPS } from './utils/initialDa
 import { loadMaterialsFromDB, saveMaterialsToDB, loadTipsFromDB, saveTipsToDB } from './utils/storage';
 import { Navbar } from './components/Navbar';
 import { FacheeBookLogo } from './components/FacheeBookLogo';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { MaterialCard } from './components/MaterialCard';
 import { FilterDropdown, type FilterDropdownOption } from './components/FilterDropdown';
 import { DailyStudyGoalTracker } from './components/DailyStudyGoalTracker';
@@ -1344,6 +1345,7 @@ export default function App() {
   if (!dataLoaded) {
     return (
       <>
+        <AppUpdateBanner />
         <main role="status" aria-live="polite" className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,rgba(244,199,91,.12),transparent_50%),#080a0b] px-4 py-10 text-stone-100">
           <section className="w-full max-w-md rounded-3xl border border-amber-300/20 bg-[#111619]/95 p-6 shadow-2xl shadow-black/40 sm:p-8">
             <FacheeBookLogo className="justify-center" />
@@ -1379,6 +1381,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-['Plus_Jakarta_Sans',sans-serif] selection:bg-indigo-600 selection:text-white">
+      <AppUpdateBanner />
       <a
         href="#main-content"
         className="sr-only fixed left-3 top-3 z-[100] rounded-xl bg-amber-300 px-4 py-3 font-bold text-slate-950 focus:not-sr-only"
