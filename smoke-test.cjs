@@ -163,9 +163,9 @@ async function main() {
     await sleep(9000);
     const after = await page.runFile("smoke-scripts/shell.js");
     const signedIn = !/sign in|create account|cloud setup/i.test(after.text || "");
-    record("auth-signed-in", signedIn, "text=" + String(after.text).replace(/\s+/g, " ").slice(0, 200));
+    record("auth-ui-session", signedIn, "fixture=local-storage; text=" + String(after.text).replace(/\s+/g, " ").slice(0, 200));
   } else {
-    record("auth-signed-in", true, "already authenticated");
+    record("auth-ui-session", true, "already authenticated");
   }
 
   // Seed a material with key takeaways so flashcards/quiz have real content.
