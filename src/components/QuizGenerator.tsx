@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { ReadingMaterial, QuizQuestion } from '../types';
 import { getApiUrl } from '../utils/api';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface QuizGeneratorProps {
   materials: ReadingMaterial[];
@@ -24,6 +25,8 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
   onClose,
   onComplete,
 }) => {
+  const dialogRef = React.useRef<HTMLElement>(null);
+  useDialogFocus(true, onClose, dialogRef);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generateError, setGenerateError] = useState('');
   // Set when the server served canned content instead of real Gemini output, so
@@ -179,9 +182,11 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm sm:p-5" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="quiz-title"
+        tabIndex={-1}
         className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-amber-300/20 bg-[#111619] shadow-2xl"
       >
         <header className="flex items-start justify-between gap-3 border-b border-slate-700/80 px-4 py-4 sm:px-6">

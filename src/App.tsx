@@ -28,6 +28,7 @@ import { INITIAL_READING_MATERIALS, INITIAL_STUDY_TIPS } from './utils/initialDa
 import { loadMaterialsFromDB, saveMaterialsToDB, loadTipsFromDB, saveTipsToDB } from './utils/storage';
 import { Navbar } from './components/Navbar';
 import { FacheeBookLogo } from './components/FacheeBookLogo';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { MaterialCard } from './components/MaterialCard';
 import { FilterDropdown, type FilterDropdownOption } from './components/FilterDropdown';
 import { DailyStudyGoalTracker } from './components/DailyStudyGoalTracker';
@@ -128,6 +129,7 @@ export default function App() {
   const [materials, setMaterials] = useState<ReadingMaterial[]>(INITIAL_READING_MATERIALS);
   const [tips, setTips] = useState<StudyTip[]>(INITIAL_STUDY_TIPS);
   const [dataLoaded, setDataLoaded] = useState(false);
+  const tipsPersistenceErrorAlertedRef = useRef(false);
   const [cloudReady, setCloudReady] = useState(false);
   const [cloudSyncError, setCloudSyncError] = useState('');
   const [isRetryingSync, setIsRetryingSync] = useState(false);
@@ -438,7 +440,10 @@ export default function App() {
   };
 
   // Daily Study Goal Tracker State
-  const [dailyGoal, setDailyGoal] = useState<DailyStudyGoal>(() => loadDailyGoal());
+  const [dailyGoal, setDailyGoal] = useState<DailyStudyGoal>(() => loadDailyGoal(dataScope));
+  useEffect(() => {
+    setDailyGoal(loadDailyGoal(dataScope));
+  }, [dataScope]);
 
   // Count a goal streak only on the first achievement of the current day.
   // Keeping this in one place makes manual edits and material progress behave consistently.
@@ -456,7 +461,7 @@ export default function App() {
   const handleUpdateDailyGoal = (updated: DailyStudyGoal) => {
     setDailyGoal((previous) => {
       const next = applyAchievementStreak(previous, updated);
-      saveDailyGoal(next);
+      saveDailyGoal(next, dataScope);
       return next;
     });
   };
@@ -609,7 +614,15 @@ export default function App() {
   }, [materials, dataLoaded, dataScope]);
 
   useEffect(() => {
-    if (dataLoaded) void saveTipsToDB(tips, dataScope);
+    if (!dataLoaded) return;
+    void saveTipsToDB(tips, dataScope).then(() => {
+      tipsPersistenceErrorAlertedRef.current = false;
+    }).catch((error: unknown) => {
+      console.error('Could not persist study tips on this device', error);
+      if (tipsPersistenceErrorAlertedRef.current) return;
+      tipsPersistenceErrorAlertedRef.current = true;
+      window.alert('Study tips could not be saved to this device. Your latest changes may be lost after reloading. Check available storage and try again.');
+    });
   }, [tips, dataLoaded, dataScope]);
 
   useEffect(() => {
@@ -884,7 +897,7 @@ export default function App() {
         ...previous,
         materialsReviewedIds: previous.materialsReviewedIds.filter((reviewedId) => reviewedId !== id),
       };
-      saveDailyGoal(next);
+      saveDailyGoal(next, dataScope);
       return next;
     });
     return null;
@@ -904,7 +917,7 @@ export default function App() {
             : prev.lastAchievedDate,
         };
         const next = applyAchievementStreak(prev, updatedGoal);
-        saveDailyGoal(next);
+        saveDailyGoal(next, dataScope);
         return next;
       });
     }
@@ -920,7 +933,7 @@ export default function App() {
               : prev.lastAchievedDate,
           };
           const next = applyAchievementStreak(prev, updatedGoal);
-          saveDailyGoal(next);
+          saveDailyGoal(next, dataScope);
           return next;
         }
         return prev;
@@ -1332,6 +1345,7 @@ export default function App() {
   if (!dataLoaded) {
     return (
       <>
+        <AppUpdateBanner />
         <main role="status" aria-live="polite" className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,rgba(244,199,91,.12),transparent_50%),#080a0b] px-4 py-10 text-stone-100">
           <section className="w-full max-w-md rounded-3xl border border-amber-300/20 bg-[#111619]/95 p-6 shadow-2xl shadow-black/40 sm:p-8">
             <FacheeBookLogo className="justify-center" />
@@ -1367,6 +1381,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-['Plus_Jakarta_Sans',sans-serif] selection:bg-indigo-600 selection:text-white">
+      <AppUpdateBanner />
       <a
         href="#main-content"
         className="sr-only fixed left-3 top-3 z-[100] rounded-xl bg-amber-300 px-4 py-3 font-bold text-slate-950 focus:not-sr-only"
@@ -1442,11 +1457,17 @@ export default function App() {
               }}
               onUpdateMaterial={(updated) => {
                 const previous = materials.find((item) => item.id === updated.id);
-                if (previous && (previous.pagesRead !== updated.pagesRead || previous.status !== updated.status)) {
+                const progressChanged = Boolean(previous && (
+                  previous.pagesRead !== updated.pagesRead || previous.status !== updated.status
+                ));
+                if (progressChanged) {
                   handleUpdateProgress(updated.id, updated.pagesRead, updated.status);
                 }
-                handleSaveMaterial(updated);
-                setSelectedMaterialDetail(updated);
+                const savedMaterial = progressChanged
+                  ? { ...updated, updatedAt: new Date().toISOString() }
+                  : updated;
+                handleSaveMaterial(savedMaterial);
+                setSelectedMaterialDetail(savedMaterial);
               }}
             />
           </Suspense>
@@ -2223,6 +2244,7 @@ export default function App() {
             materialToShare={materialToShare}
             allMaterials={materials}
             allTips={tips}
+            importScope={dataScope}
             onImportData={handleImportData}
             storageMode={!session?.user || isLocalDemoUser ? 'local' : 'cloud'}
             cloudReady={cloudReady}

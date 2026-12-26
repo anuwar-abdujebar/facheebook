@@ -705,6 +705,11 @@ export const CommunityMaterialsHub: React.FC<CommunityMaterialsHubProps> = ({ us
                         {item.tags.map((tag, index) => <span key={`${tag}-${index}`} className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600">#{tag}</span>)}
                       </div>
                     )}
+                    {!!item.unavailableAttachments && (
+                      <p role="status" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                        {item.unavailableAttachments} attached file{item.unavailableAttachments === 1 ? ' is' : 's are'} temporarily unavailable.
+                      </p>
+                    )}
                     {item.status === 'rejected' && item.moderationNote && (
                       <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-800">Moderator note: {item.moderationNote}</p>
                     )}

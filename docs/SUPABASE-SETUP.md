@@ -23,6 +23,7 @@ Use the Supabase SQL Editor to apply every migration below, in order, to a test 
 6. [`202610240003_community_material_media.sql`](../supabase/migrations/202610240003_community_material_media.sql) — private storage for community-material attachments and video links.
 7. [`202610240004_community_post_interactions.sql`](../supabase/migrations/202610240004_community_post_interactions.sql) — community comments and likes.
 8. [`202612170001_immutable_student_profile_ids.sql`](../supabase/migrations/202612170001_immutable_student_profile_ids.sql) — protects assigned student IDs from being changed.
+9. [`202612180001_expand_facheebook_id_counter.sql`](../supabase/migrations/202612180001_expand_facheebook_id_counter.sql) — prevents student IDs from being truncated after 999 registrations in a year.
 
 These scripts change the database and policies. Review them and apply them deliberately; do not assume that a migration ran because the app builds.
 
