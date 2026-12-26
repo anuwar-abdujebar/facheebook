@@ -2,6 +2,10 @@ import { DailyStudyGoal } from '../types';
 
 const STORAGE_KEY = 'fachee_daily_study_goal';
 
+function getStorageKey(scope: string): string {
+  return scope === 'local' ? STORAGE_KEY : `${STORAGE_KEY}_${scope}`;
+}
+
 export const DEFAULT_DAILY_PAGES = 20;
 export const DEFAULT_DAILY_MATERIALS = 2;
 
@@ -31,12 +35,12 @@ export function getYesterdayDateString(): string {
 /**
  * Load the daily study goal from localStorage, automatically resetting for a new day if needed
  */
-export function loadDailyGoal(): DailyStudyGoal {
+export function loadDailyGoal(scope = 'local'): DailyStudyGoal {
   const today = getTodayDateString();
   const yesterday = getYesterdayDateString();
 
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getStorageKey(scope));
     if (!raw) {
       return {
         date: today,
@@ -97,7 +101,7 @@ export function loadDailyGoal(): DailyStudyGoal {
       history,
     };
 
-    saveDailyGoal(newGoal);
+    saveDailyGoal(newGoal, scope);
     return newGoal;
   } catch (err) {
     console.error('Error loading daily study goal', err);
@@ -116,9 +120,9 @@ export function loadDailyGoal(): DailyStudyGoal {
 /**
  * Save daily study goal to localStorage
  */
-export function saveDailyGoal(goal: DailyStudyGoal): void {
+export function saveDailyGoal(goal: DailyStudyGoal, scope = 'local'): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(goal));
+    localStorage.setItem(getStorageKey(scope), JSON.stringify(goal));
   } catch (err) {
     console.error('Error saving daily study goal', err);
   }
