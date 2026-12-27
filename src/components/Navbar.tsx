@@ -122,11 +122,17 @@ export const Navbar: React.FC<NavbarProps> = ({
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setIsAccountMenuOpen(false);
     };
+    const closeOnNativeBack = (event: Event) => {
+      setIsAccountMenuOpen(false);
+      event.preventDefault();
+    };
     document.addEventListener('pointerdown', closeOnPointerDown);
     document.addEventListener('keydown', closeOnEscape);
+    window.addEventListener('facheebook:android-back', closeOnNativeBack);
     return () => {
       document.removeEventListener('pointerdown', closeOnPointerDown);
       document.removeEventListener('keydown', closeOnEscape);
+      window.removeEventListener('facheebook:android-back', closeOnNativeBack);
     };
   }, [isAccountMenuOpen]);
 

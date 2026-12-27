@@ -581,6 +581,9 @@ export default function App() {
       setIsMobileMoreOpen(false);
       return;
     }
+    const navbarBackEvent = new Event('facheebook:android-back', { cancelable: true });
+    window.dispatchEvent(navbarBackEvent);
+    if (navbarBackEvent.defaultPrevented) return;
     if (selectedMaterialDetail) {
       setSelectedMaterialDetail(null);
       return;
