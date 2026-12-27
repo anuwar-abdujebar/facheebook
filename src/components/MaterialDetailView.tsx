@@ -1,13 +1,15 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { 
-  ArrowLeft, BookOpen, Image, Video, FileText, Link2, 
-  Download, Eye, CheckCircle2, Star, Edit3, Trash2, 
-  Layers, Sparkles, Copy, Check, ExternalLink, Play, Clock, Share2
+  ArrowLeft, BookOpen, Image, Video, FileText, Link2,
+  Download, CheckCircle2, Edit3, Trash2,
+  Layers, Sparkles, Copy, Check, ExternalLink, Play, Share2,
+  MoreVertical, X, LoaderCircle, ChevronDown, CircleCheck
 } from 'lucide-react';
 import { ReadingMaterial, FileAttachment, VideoLink, ReadingStatus } from '../types';
 import { formatBytes, getEmbedVideoUrl } from '../utils/storage';
 import { isPdfDocument } from '../utils/pdfHelper';
 import { getAttachmentFormat, isTextAttachment } from '../utils/documentFiles';
+import { getApiUrl } from '../utils/api';
 import confetti from 'canvas-confetti';
 import { DeleteMaterialDialog } from './DeleteMaterialDialog';
 import { FilterDropdown } from './FilterDropdown';
@@ -27,7 +29,14 @@ interface MaterialDetailViewProps {
   onEdit: (material: ReadingMaterial) => void;
   onDelete: (id: string) => string | null;
   onShare: (material: ReadingMaterial) => void;
+  onStartStudy: (material: ReadingMaterial) => void;
   onUpdateMaterial: (updated: ReadingMaterial) => void;
+}
+
+interface MaterialSummary {
+  summary: string;
+  keyTakeaways: string[];
+  source: 'ai' | 'fallback';
 }
 
 export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
@@ -36,14 +45,13 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
   onEdit,
   onDelete,
   onShare,
+  onStartStudy,
   onUpdateMaterial,
 }) => {
-  const [activeTab, setActiveTab] = useState<'docs' | 'photos' | 'videos' | 'short_videos' | 'notes' | 'quiz'>('docs');
+  const [activeTab, setActiveTab] = useState<'docs' | 'photos' | 'videos' | 'notes'>('docs');
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<FileAttachment | null>(null);
-  const [selectedDocPreview, setSelectedDocPreview] = useState<FileAttachment | null>(
-    material.documents.length > 0 ? material.documents[0] : null
-  );
+  const [selectedDocPreview, setSelectedDocPreview] = useState<FileAttachment | null>(material.documents[0] ?? null);
   const [activeVideoLink, setActiveVideoLink] = useState<VideoLink | null>(
     material.videoLinks.length > 0 ? material.videoLinks[0] : null
   );
@@ -80,6 +88,62 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
   const [downloadError, setDownloadError] = useState('');
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [isOverflowMenuOpen, setIsOverflowMenuOpen] = useState(false);
+  const [showRecallCards, setShowRecallCards] = useState(false);
+  const [isSummaryOpen, setIsSummaryOpen] = useState(false);
+  const [isSummarizing, setIsSummarizing] = useState(false);
+  const [summaryError, setSummaryError] = useState('');
+  const [materialSummary, setMaterialSummary] = useState<MaterialSummary | null>(null);
+  const [summaryDocumentName, setSummaryDocumentName] = useState('');
+  const overflowMenuRef = useRef<HTMLDivElement>(null);
+  const documentReaderRef = useRef<HTMLDivElement>(null);
+  const photoDialogRef = useRef<HTMLDialogElement>(null);
+  const summaryDialogRef = useRef<HTMLDialogElement>(null);
+  const summaryTouchStartYRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isOverflowMenuOpen && !isSummaryOpen && !selectedPhoto) return;
+    const closeOnPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !overflowMenuRef.current?.contains(event.target)) {
+        setIsOverflowMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsOverflowMenuOpen(false);
+    };
+    const closeOnNativeBack = (event: Event) => {
+      if (photoDialogRef.current?.open) {
+        photoDialogRef.current.close();
+        event.preventDefault();
+      } else if (summaryDialogRef.current?.open) {
+        summaryDialogRef.current.close();
+        event.preventDefault();
+      } else if (isOverflowMenuOpen) {
+        setIsOverflowMenuOpen(false);
+        event.preventDefault();
+      }
+    };
+    document.addEventListener('pointerdown', closeOnPointerDown);
+    document.addEventListener('keydown', closeOnEscape);
+    window.addEventListener('facheebook:android-back', closeOnNativeBack);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnPointerDown);
+      document.removeEventListener('keydown', closeOnEscape);
+      window.removeEventListener('facheebook:android-back', closeOnNativeBack);
+    };
+  }, [isOverflowMenuOpen, isSummaryOpen, selectedPhoto]);
+
+  useEffect(() => {
+    const dialog = photoDialogRef.current;
+    if (selectedPhoto && dialog && !dialog.open) dialog.showModal();
+    if (!selectedPhoto && dialog?.open) dialog.close();
+  }, [selectedPhoto]);
+
+  useEffect(() => {
+    const dialog = summaryDialogRef.current;
+    if (isSummaryOpen && dialog && !dialog.open) dialog.showModal();
+    if (!isSummaryOpen && dialog?.open) dialog.close();
+  }, [isSummaryOpen]);
 
   // Toggle mastered takeaway
   const toggleMastered = (idx: number) => {
@@ -140,384 +204,312 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
     }
   };
 
+  const handleLogPages = (amount: number) => {
+    if (material.totalPages <= 0) return;
+    const pagesRead = Math.min(material.totalPages, material.pagesRead + amount);
+    const status = pagesRead >= material.totalPages ? 'completed' : 'reading';
+    onUpdateMaterial({ ...material, pagesRead, status });
+    if (status === 'completed' && material.status !== 'completed') {
+      confetti({ particleCount: 70, spread: 60 });
+    }
+  };
+
+  const handleOpenDocument = (file: FileAttachment) => {
+    setActiveTab('docs');
+    setSelectedDocPreview(file);
+    setTimeout(() => documentReaderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+  };
+
+  const handleAISummary = async (file: FileAttachment) => {
+    setSummaryError('');
+    setMaterialSummary(null);
+    setSummaryDocumentName(file.name);
+    setIsSummaryOpen(true);
+    setIsSummarizing(true);
+    try {
+      const response = await fetch(getApiUrl('/api/study-summary'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: material.title,
+          subject: material.subject,
+          description: [material.description, `Attached file: ${file.name}`].filter(Boolean).join('\n\n'),
+          notes: [material.notesMarkdown, file.textContent].filter(Boolean).join('\n\n'),
+        }),
+      });
+      if (!response.ok) throw new Error(`Study summary request failed (${response.status}).`);
+      const data: unknown = await response.json();
+      if (
+        !data
+        || typeof data !== 'object'
+        || !('summary' in data)
+        || typeof data.summary !== 'string'
+        || !('keyTakeaways' in data)
+        || !Array.isArray(data.keyTakeaways)
+        || !data.keyTakeaways.every((item): item is string => typeof item === 'string')
+      ) {
+        throw new Error('The study summary response was invalid.');
+      }
+      setMaterialSummary({
+        summary: data.summary,
+        keyTakeaways: data.keyTakeaways,
+        source: 'source' in data && data.source === 'fallback' ? 'fallback' : 'ai',
+      });
+    } catch (error) {
+      setSummaryError(error instanceof Error ? error.message : 'The study summary could not be generated.');
+    } finally {
+      setIsSummarizing(false);
+    }
+  };
+
   const percent = material.totalPages > 0 
     ? Math.min(100, Math.round((material.pagesRead / material.totalPages) * 100)) 
     : 0;
+  const progressCircumference = 2 * Math.PI * 29;
+  const noteCount = material.keyTakeaways.length
+    + (material.keyDefinitions?.length ?? 0)
+    + (material.notesMarkdown ? 1 : 0);
+  const linkCount = material.videoLinks.length + material.shortVideos.length;
+  const offlineFilesCount = material.documents.filter((file) => file.dataUrl || file.textContent).length;
+  const handleSummaryTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    summaryTouchStartYRef.current = event.touches[0]?.clientY ?? null;
+  };
+  const handleSummaryTouchEnd = (event: React.TouchEvent<HTMLDivElement>) => {
+    const startY = summaryTouchStartYRef.current;
+    summaryTouchStartYRef.current = null;
+    const endY = event.changedTouches[0]?.clientY;
+    if (startY !== null && endY !== undefined && endY - startY > 64) {
+      summaryDialogRef.current?.close();
+    }
+  };
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200">
-      
-      {/* Top Navigation & Actions Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-3xl border border-slate-200/90 shadow-xs">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-2 text-xs font-bold text-slate-600 hover:text-indigo-600 transition-colors w-fit px-3 py-1.5 rounded-xl hover:bg-slate-100"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to All Materials</span>
+    <div className="fb-material-detail-content space-y-4 animate-in fade-in duration-200">
+      <header className="fb-material-detail-toolbar">
+        <button type="button" onClick={onBack} className="fb-detail-back">
+          <ArrowLeft className="h-5 w-5" /><span>Library</span>
         </button>
-
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="fb-detail-toolbar-actions">
           <span id="material-status-label" className="sr-only">Material status</span>
+          <BookOpen className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
           <FilterDropdown
             id="material-status"
             labelId="material-status-label"
             value={material.status}
             options={readingStatusOptions}
             onChange={handleStatusChange}
-            className="fb-status-change-dropdown"
+            className="fb-status-change-dropdown fb-detail-status-dropdown"
           />
-
-          <button
-            onClick={() => onShare(material)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>Share</span>
-          </button>
-
-          <button
-            onClick={() => onEdit(material)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-all"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            <span>Edit</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setDeleteError('');
-              setIsDeleteDialogOpen(true);
-            }}
-            className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-            title="Delete Material"
-            aria-label="Delete material"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Hero Header Card */}
-      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 sm:p-8">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-2 flex-wrap">
-              <span className="bg-indigo-100 text-indigo-800 text-xs font-black px-3 py-1 rounded-lg">
-                {material.subject}
-              </span>
-              {material.semester && (
-                <span className="text-xs text-slate-500 font-semibold">
-                  • {material.semester}
-                </span>
-              )}
-              {material.professor && (
-                <span className="text-xs text-slate-500 font-semibold">
-                  • Instructor: {material.professor}
-                </span>
-              )}
-            </div>
-
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mb-2">
-              {material.title}
-            </h1>
-
-            <p className="text-sm text-slate-600 font-medium mb-4">
-              Written by <span className="text-slate-900 font-bold">{material.author}</span>
-            </p>
-
-            {material.description && (
-              <div className="mb-4 max-w-3xl">
-                <p className={`text-xs sm:text-sm text-slate-700 leading-relaxed ${isDescriptionExpanded ? '' : 'max-sm:line-clamp-4'}`}>
-                  {material.description}
-                </p>
-                {material.description.length > 280 && (
-                  <button
-                    type="button"
-                    onClick={() => setIsDescriptionExpanded((expanded) => !expanded)}
-                    aria-expanded={isDescriptionExpanded}
-                    className="mt-1 text-xs font-bold text-amber-500 hover:text-amber-400 sm:hidden"
-                  >
-                    {isDescriptionExpanded ? 'Show less' : 'Show more'}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Tags */}
-            {material.tags.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {material.tags.map((tag, idx) => (
-                  <span key={idx} className="bg-slate-100 text-slate-600 text-[11px] font-bold px-2.5 py-0.5 rounded-md">
-                    #{tag}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Reading Gauge Widget */}
-          <div className="bg-indigo-50/60 border border-indigo-100 p-5 rounded-3xl min-w-[220px] text-center">
-            <div className="text-xs font-bold text-indigo-900 uppercase tracking-wider mb-1">
-              Reading Progress
-            </div>
-            <div className="text-3xl font-black text-indigo-700 font-mono mb-1">
-              {percent}%
-            </div>
-            <p className="text-xs text-slate-500 font-medium mb-3">
-              {material.totalPages > 0
-                ? `${material.pagesRead} of ${material.totalPages} pages finished`
-                : `${material.pagesRead} pages read · set a total to track progress`}
-            </p>
-
-            <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden mb-3">
-              <div 
-                className={`h-full transition-all duration-300 ${percent >= 100 ? 'bg-emerald-500' : 'bg-indigo-600'}`}
-                style={{ width: `${percent}%` }}
-              />
-            </div>
-
+          <div className="fb-detail-overflow" ref={overflowMenuRef}>
             <button
-              onClick={() => {
-                const nextPages = Math.min(material.totalPages, material.pagesRead + 10);
-                const newStatus = nextPages >= material.totalPages ? 'completed' : 'reading';
-                onUpdateMaterial({ ...material, pagesRead: nextPages, status: newStatus });
-                if (nextPages >= material.totalPages) {
-                  confetti({ particleCount: 70, spread: 60 });
-                }
-              }}
-              disabled={material.totalPages <= 0}
-              title={material.totalPages <= 0 ? 'Set the total pages in Edit Material to track page progress.' : undefined}
-              className="w-full py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              type="button"
+              onClick={() => setIsOverflowMenuOpen((open) => !open)}
+              aria-label="Material actions"
+              aria-expanded={isOverflowMenuOpen}
+              aria-haspopup="menu"
+              className="fb-detail-overflow-trigger"
             >
-              +10 Pages Read
+              <MoreVertical className="h-5 w-5" />
             </button>
+            {isOverflowMenuOpen && (
+              <div className="fb-detail-overflow-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setIsOverflowMenuOpen(false); onShare(material); }}>
+                  <Share2 className="h-4 w-4" /> Share
+                </button>
+                <button type="button" role="menuitem" onClick={() => { setIsOverflowMenuOpen(false); onEdit(material); }}>
+                  <Edit3 className="h-4 w-4" /> Edit Material
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="is-destructive"
+                  onClick={() => {
+                    setIsOverflowMenuOpen(false);
+                    setDeleteError('');
+                    setIsDeleteDialogOpen(true);
+                  }}
+                >
+                  <Trash2 className="h-4 w-4" /> Delete
+                </button>
+              </div>
+            )}
           </div>
         </div>
-      </div>
+      </header>
+
+      <section className="fb-detail-hero">
+        <div className="fb-detail-hero-main">
+          <div className="min-w-0">
+            <span className="fb-detail-subject">{material.subject.trim() ? material.subject.toUpperCase() : 'ALL'}</span>
+            <h1>{material.title}</h1>
+            {material.author.trim() ? (
+              <p className="fb-detail-byline">By <strong>{material.author}</strong></p>
+            ) : (
+              <p className="fb-detail-offline-line">
+                <span aria-hidden="true" />
+                {offlineFilesCount > 0 ? 'Local Material · Offline ready' : 'Saved in your library'}
+              </p>
+            )}
+            {(material.semester || material.professor) && (
+              <p className="fb-detail-course-meta">
+                {[material.semester, material.professor ? `Instructor: ${material.professor}` : ''].filter(Boolean).join(' · ')}
+              </p>
+            )}
+          </div>
+          <div className="fb-detail-progress" aria-label={`${percent}% complete, ${material.pagesRead} of ${material.totalPages} pages read`}>
+            <svg viewBox="0 0 68 68" aria-hidden="true">
+              <circle className="fb-detail-progress-track" cx="34" cy="34" r="29" />
+              <circle
+                className="fb-detail-progress-value"
+                cx="34"
+                cy="34"
+                r="29"
+                strokeDasharray={progressCircumference}
+                strokeDashoffset={progressCircumference * (1 - percent / 100)}
+              />
+            </svg>
+            <div className="fb-detail-progress-label">
+              <strong>{percent}%</strong><span>{material.pagesRead}/{material.totalPages}p</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="fb-detail-quick-actions">
+          <div className="fb-detail-page-log" aria-label="Log reading progress">
+            {[1, 5, 10].map((amount) => (
+              <button
+                key={amount}
+                type="button"
+                onClick={() => handleLogPages(amount)}
+                disabled={material.totalPages <= 0 || material.pagesRead >= material.totalPages}
+                title={material.totalPages <= 0 ? 'Set total pages in Edit Material to log reading progress.' : undefined}
+              >
+                +{amount}p
+              </button>
+            ))}
+          </div>
+          <button type="button" className="fb-detail-study-button" onClick={() => onStartStudy(material)}>
+            <Play className="h-4 w-4 fill-current" /> Study Now
+          </button>
+        </div>
+
+        {(material.description || material.tags.length > 0) && (
+          <details className="fb-detail-extra">
+            <summary>About this material <ChevronDown className="h-4 w-4" /></summary>
+            {material.description && (
+              <p className={isDescriptionExpanded ? '' : 'is-clamped'}>{material.description}</p>
+            )}
+            {material.description.length > 280 && (
+              <button type="button" onClick={() => setIsDescriptionExpanded((expanded) => !expanded)}>
+                {isDescriptionExpanded ? 'Show less' : 'Show more'}
+              </button>
+            )}
+            {material.tags.length > 0 && (
+              <div className="fb-detail-tags">
+                {material.tags.map((tag, idx) => <span key={`${tag}-${idx}`}>#{tag}</span>)}
+              </div>
+            )}
+          </details>
+        )}
+      </section>
 
       {/* Interactive Tabs Navigation */}
-      <nav
-        aria-label="Material sections; scroll horizontally to see all sections"
-        className="fb-material-section-nav flex items-center gap-2 overflow-x-auto border-b border-slate-200 pb-2"
-      >
-        <button
-          onClick={() => setActiveTab('docs')}
-          aria-label={`Files & Documents (${material.documents.length})`}
-          aria-pressed={activeTab === 'docs'}
-          title="Files & Documents"
-          className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-[11px] font-bold transition-all ${
-            activeTab === 'docs'
-              ? 'bg-purple-600 text-white shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <FileText className="w-4 h-4 shrink-0" />
-          <span>Files</span>
-          <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${activeTab === 'docs' ? 'bg-white/20' : 'bg-slate-100 text-slate-600'}`}>
-            {material.documents.length}
-          </span>
+      <nav aria-label="Material sections" className="fb-detail-tabs">
+        <button type="button" onClick={() => setActiveTab('docs')} aria-label={`Files (${material.documents.length})`} aria-pressed={activeTab === 'docs'} className={activeTab === 'docs' ? 'is-active' : ''}>
+          <FileText aria-hidden="true" /><span>Files</span><small>{material.documents.length}</small>
         </button>
-
-        <button
-          onClick={() => setActiveTab('photos')}
-          aria-label={`Photos & Diagrams (${material.photos.length})`}
-          aria-pressed={activeTab === 'photos'}
-          title="Photos & Diagrams"
-          className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-[11px] font-bold transition-all ${
-            activeTab === 'photos'
-              ? 'bg-indigo-600 text-white shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <Image className="w-4 h-4 shrink-0" />
-          <span>Photos</span>
-          <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${activeTab === 'photos' ? 'bg-white/20' : 'bg-slate-100 text-slate-600'}`}>
-            {material.photos.length}
-          </span>
+        <button type="button" onClick={() => setActiveTab('photos')} aria-label={`Photos (${material.photos.length})`} aria-pressed={activeTab === 'photos'} className={activeTab === 'photos' ? 'is-active' : ''}>
+          <Image aria-hidden="true" /><span>Photos</span><small>{material.photos.length}</small>
         </button>
-
-        <button
-          onClick={() => setActiveTab('videos')}
-          aria-label={`Video Links (${material.videoLinks.length})`}
-          aria-pressed={activeTab === 'videos'}
-          title="Video Links"
-          className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-[11px] font-bold transition-all ${
-            activeTab === 'videos'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <Link2 className="w-4 h-4 shrink-0" />
-          <span>Links</span>
-          <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${activeTab === 'videos' ? 'bg-white/20' : 'bg-slate-100 text-slate-600'}`}>
-            {material.videoLinks.length}
-          </span>
+        <button type="button" onClick={() => setActiveTab('videos')} aria-label={`Links (${linkCount})`} aria-pressed={activeTab === 'videos'} className={activeTab === 'videos' ? 'is-active' : ''}>
+          <Link2 aria-hidden="true" /><span>Links</span><small>{linkCount}</small>
         </button>
-
-        <button
-          onClick={() => setActiveTab('short_videos')}
-          aria-label={`Short Videos (${material.shortVideos.length})`}
-          aria-pressed={activeTab === 'short_videos'}
-          title="Short Videos"
-          className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-[11px] font-bold transition-all ${
-            activeTab === 'short_videos'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <Video className="w-4 h-4 shrink-0" />
-          <span>Shorts</span>
-          <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${activeTab === 'short_videos' ? 'bg-white/20' : 'bg-slate-100 text-slate-600'}`}>
-            {material.shortVideos.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('notes')}
-          aria-label={`Notes & Takeaways (${material.keyTakeaways.length})`}
-          aria-pressed={activeTab === 'notes'}
-          title="Notes & Takeaways"
-          className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-[11px] font-bold transition-all ${
-            activeTab === 'notes'
-              ? 'bg-amber-500 text-slate-950 shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <BookOpen className="w-4 h-4 shrink-0" />
-          <span>Notes</span>
-          <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${activeTab === 'notes' ? 'bg-white/20' : 'bg-slate-100 text-slate-600'}`}>
-            {material.keyTakeaways.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('quiz')}
-          aria-label="Active Recall Quiz"
-          aria-pressed={activeTab === 'quiz'}
-          title="Active Recall Quiz"
-          className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-[11px] font-bold transition-all ${
-            activeTab === 'quiz'
-              ? 'bg-rose-600 text-white shadow-xs'
-              : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
-          }`}
-        >
-          <Layers className="w-4 h-4 shrink-0" />
-          <span>Quiz</span>
+        <button type="button" onClick={() => setActiveTab('notes')} aria-label={`Notes (${noteCount})`} aria-pressed={activeTab === 'notes'} className={activeTab === 'notes' ? 'is-active' : ''}>
+          <BookOpen aria-hidden="true" /><span>Notes</span><small>{noteCount}</small>
         </button>
       </nav>
 
       {/* Tab 1: Files & Documents */}
       {activeTab === 'docs' && (
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-6">
-          <div className="flex items-center justify-between">
+        <section className="fb-detail-panel fb-detail-files">
+          <div className="fb-detail-panel-heading">
             <div>
-              <h3 className="font-black text-slate-900 text-base">
-                Files &amp; Documents ({material.documents.length})
-              </h3>
-              <p className="text-xs text-slate-500">
-                PDFs, Word files, code, presentations, spreadsheets, and other supported files
-              </p>
+              <h2>Files &amp; Documents ({material.documents.length})</h2>
+              <p>{offlineFilesCount} available offline</p>
             </div>
           </div>
 
           {material.documents.length === 0 ? (
-            <div className="text-center py-12 border-2 border-dashed border-slate-200 rounded-2xl">
-              <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-              <p className="text-xs font-bold text-slate-600">No files attached yet</p>
+            <div className="fb-detail-empty">
+              <FileText className="h-8 w-8" />
+              <p>No files attached yet</p>
               <button
+                type="button"
                 onClick={() => onEdit(material)}
-                className="mt-2 text-xs font-bold text-indigo-600 hover:underline"
               >
                 + Add files to this material
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Document List Selector */}
-              <div className="flex gap-2 overflow-x-auto pb-1 lg:col-span-1 lg:flex-col lg:overflow-visible">
-                {material.documents.map((doc) => {
-                  const isDocPdf = isPdfDocument(doc);
-                  const documentFormat = getAttachmentFormat(doc);
-                  const hasPreview = isDocPdf
-                    || documentFormat === 'docx'
-                    || documentFormat === 'pptx'
-                    || isTextAttachment(doc)
-                    || doc.dataUrl?.startsWith('data:image/') === true;
-                  const isSelected = selectedDocPreview?.id === doc.id;
-                  return (
-                    <div
-                      key={doc.id}
-                      onClick={() => {
-                        setSelectedDocPreview(doc);
-                      }}
-                      className={`min-w-[15rem] rounded-2xl border p-3 cursor-pointer transition-all flex items-center justify-between lg:min-w-0 ${
-                        isSelected
-                          ? isDocPdf
-                            ? 'bg-rose-50/80 border-rose-300 shadow-xs'
-                            : 'bg-purple-50 border-purple-300 shadow-xs'
-                          : 'bg-white border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3 truncate">
-                        <span
-                          className={`w-9 h-9 rounded-xl font-black text-xs flex items-center justify-center uppercase shrink-0 ${
-                            isDocPdf
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-purple-100 text-purple-800'
-                          }`}
-                        >
-                          {isDocPdf ? 'PDF' : doc.format.slice(0, 4)}
-                        </span>
-                        <div className="truncate">
-                          <p className="font-bold text-xs text-slate-900 truncate">{doc.name}</p>
-                          <p className="text-[10px] text-slate-400 font-mono">{formatBytes(doc.sizeBytes)}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {hasPreview && (
-                          <span className="hidden sm:inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
-                            Preview
-                          </span>
-                        )}
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDownload(doc);
-                          }}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-                          disabled={!doc.dataUrl && !(doc.textContent && isTextAttachment(doc))}
-                          title={`Download ${doc.name}`}
-                        >
-                          <Download className="w-4 h-4" />
-                        </button>
-                      </div>
+            <div className="fb-detail-file-list">
+              {material.documents.map((doc) => {
+                const isDocPdf = isPdfDocument(doc);
+                const isAvailableOffline = Boolean(doc.dataUrl || doc.textContent);
+                const format = getAttachmentFormat(doc).toUpperCase();
+                return (
+                  <article key={doc.id} className="fb-detail-file-card">
+                    <div className={`fb-detail-file-icon${isDocPdf ? ' is-pdf' : ''}`} aria-hidden="true">
+                      <FileText className="h-5 w-5" /><span>{isDocPdf ? 'PDF' : format.slice(0, 4)}</span>
                     </div>
-                  );
-                })}
-              </div>
-
-              {/* Document Reader / Preview Area */}
-              <div className="min-w-0 lg:col-span-2">
-                {selectedDocPreview ? (
-                  <Suspense fallback={<div role="status" className="flex h-[60vh] items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-600">Loading document reader...</div>}>
-                    <DocumentReader file={selectedDocPreview} />
-                  </Suspense>
-                ) : (
-                  <div className="flex h-64 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-sm text-slate-500">
-                    Select a document to preview.
-                  </div>
-                )}
-                {downloadError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{downloadError}</p>}
-              </div>
+                    <div className="fb-detail-file-info">
+                      <p title={doc.name}>{doc.name}</p>
+                      <span>{formatBytes(doc.sizeBytes)} · {format}</span>
+                      <span className={`fb-detail-offline${isAvailableOffline ? '' : ' is-unavailable'}`}>
+                        {isAvailableOffline ? <CircleCheck className="h-3.5 w-3.5" /> : null}
+                        {isAvailableOffline ? 'Offline' : 'Download to view'}
+                      </span>
+                    </div>
+                    <div className="fb-detail-file-actions">
+                      <button type="button" className="fb-detail-summary-button" onClick={() => void handleAISummary(doc)}>
+                        <Sparkles className="h-3.5 w-3.5" /><span>AI Summary</span>
+                      </button>
+                      <button type="button" className="fb-detail-open-button" onClick={() => handleOpenDocument(doc)}>
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        className="fb-detail-download-button"
+                        onClick={() => void handleDownload(doc)}
+                        disabled={!doc.dataUrl && !(doc.textContent && isTextAttachment(doc))}
+                        title={`Download ${doc.name}`}
+                        aria-label={`Download ${doc.name}`}
+                      >
+                        <Download className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
-        </div>
+          {downloadError && <p role="alert" className="fb-detail-error">{downloadError}</p>}
+          {selectedDocPreview && (
+            <div className="fb-detail-reader" ref={documentReaderRef}>
+              <Suspense fallback={<div role="status" className="fb-detail-reader-loading">Loading document reader...</div>}>
+                <DocumentReader
+                  file={selectedDocPreview}
+                  onRequestSummary={() => void handleAISummary(selectedDocPreview)}
+                  onClose={() => setSelectedDocPreview(null)}
+                />
+              </Suspense>
+            </div>
+          )}
+        </section>
       )}
 
       {/* Tab 2: Photos & Textbook Diagrams */}
       {activeTab === 'photos' && (
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-4">
+        <div className="fb-detail-panel bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-black text-slate-900 text-base">
@@ -543,10 +535,12 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {material.photos.map((photo) => (
-                <div
+                <button
+                  type="button"
                   key={photo.id}
                   onClick={() => setSelectedPhoto(photo)}
-                  className="group relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 aspect-video cursor-pointer hover:shadow-md transition-all"
+                  aria-label={`View photo ${photo.name}`}
+                  className="fb-detail-photo-card group relative aspect-video w-full cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 text-left transition-all hover:shadow-md"
                 >
                   <img
                     src={photo.dataUrl}
@@ -557,55 +551,50 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                     <p className="text-xs font-bold text-white truncate">{photo.name}</p>
                     <p className="text-[10px] text-slate-300 font-mono">{formatBytes(photo.sizeBytes)}</p>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}
 
           {/* Photo Lightbox Modal */}
           {selectedPhoto && (
-            <div 
-              onClick={() => setSelectedPhoto(null)}
-              className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
+            <dialog
+              ref={photoDialogRef}
+              className="fb-detail-photo-dialog"
+              aria-labelledby="material-photo-title"
+              onClose={() => setSelectedPhoto(null)}
+              onClick={(event) => {
+                if (event.target === event.currentTarget) event.currentTarget.close();
+              }}
             >
-              <div 
-                onClick={(e) => e.stopPropagation()}
-                className="max-w-4xl w-full bg-slate-950 rounded-3xl overflow-hidden border border-slate-800 flex flex-col"
-              >
-                <div className="flex items-center justify-between px-5 py-3 border-b border-slate-800 text-white">
-                  <span className="text-xs font-bold truncate">{selectedPhoto.name}</span>
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={() => handleDownload(selectedPhoto)}
-                      className="text-xs text-indigo-400 hover:text-indigo-300 flex items-center gap-1"
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>Download</span>
+              <div className="fb-detail-photo-dialog-content">
+                <div className="fb-detail-photo-dialog-header">
+                  <span id="material-photo-title" title={selectedPhoto.name}>{selectedPhoto.name}</span>
+                  <div>
+                    <button type="button" onClick={() => void handleDownload(selectedPhoto)}>
+                      <Download className="h-4 w-4" /><span>Download</span>
                     </button>
-                    <button
-                      onClick={() => setSelectedPhoto(null)}
-                      className="text-xs text-slate-400 hover:text-white"
-                    >
-                      Close
+                    <button type="button" onClick={() => photoDialogRef.current?.close()} aria-label="Close photo">
+                      <X className="h-5 w-5" />
                     </button>
                   </div>
                 </div>
-                <div className="p-4 flex items-center justify-center max-h-[75vh] overflow-auto">
+                <div className="fb-detail-photo-dialog-image">
                   <img
                     src={selectedPhoto.dataUrl}
                     alt={selectedPhoto.name}
-                    className="max-w-full max-h-[70vh] object-contain rounded-xl"
+                    className="max-w-full max-h-full object-contain rounded-xl"
                   />
                 </div>
               </div>
-            </div>
+            </dialog>
           )}
         </div>
       )}
 
       {/* Tab 3: Video Links & Lectures */}
       {activeTab === 'videos' && (
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-6">
+        <div className="fb-detail-panel bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-6">
           <div>
             <h3 className="font-black text-slate-900 text-base">
               Lecture Videos & Web Links ({material.videoLinks.length})
@@ -633,27 +622,31 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                 {material.videoLinks.map((vl) => (
                   <div
                     key={vl.id}
-                    onClick={() => setActiveVideoLink(vl)}
-                    className={`p-3 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${
+                    className={`fb-detail-media-choice p-3 rounded-2xl border transition-all flex items-center justify-between ${
                       activeVideoLink?.id === vl.id
                         ? 'bg-blue-50 border-blue-300 shadow-xs'
                         : 'bg-white border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <div className="truncate">
-                      <span className="bg-blue-600 text-white text-[10px] font-bold px-1.5 py-0.2 rounded-md uppercase">
-                        {vl.platform}
+                    <button
+                      type="button"
+                      className="fb-detail-media-choice-select"
+                      aria-pressed={activeVideoLink?.id === vl.id}
+                      onClick={() => setActiveVideoLink(vl)}
+                    >
+                      <span className="fb-detail-video-copy">
+                        <span className="fb-detail-video-platform">{vl.platform}</span>
+                        <span className="fb-detail-video-title">{vl.title}</span>
+                        {vl.notes && <span className="fb-detail-video-notes">{vl.notes}</span>}
                       </span>
-                      <h4 className="font-bold text-xs text-slate-900 truncate mt-1">{vl.title}</h4>
-                      {vl.notes && <p className="text-[11px] text-slate-500 truncate">{vl.notes}</p>}
-                    </div>
+                    </button>
                     <a
                       href={vl.url}
                       target="_blank"
                       rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="p-1.5 text-slate-400 hover:text-blue-600"
+                      className="fb-detail-external-link"
                       title="Open in new tab"
+                      aria-label={`Open ${vl.title} in a new tab`}
                     >
                       <ExternalLink className="w-4 h-4" />
                     </a>
@@ -704,8 +697,8 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
       )}
 
       {/* Tab 4: Short Videos */}
-      {activeTab === 'short_videos' && (
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-6">
+      {activeTab === 'videos' && (
+        <div className="fb-detail-panel bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-6">
           <div>
             <h3 className="font-black text-slate-900 text-base">
               Short Video Clips ({material.shortVideos.length})
@@ -733,28 +726,29 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                 {material.shortVideos.map((sv) => (
                   <div
                     key={sv.id}
-                    onClick={() => setActiveShortVideo(sv)}
-                    className={`p-3 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${
+                    className={`fb-detail-media-choice p-3 rounded-2xl border transition-all flex items-center justify-between ${
                       activeShortVideo?.id === sv.id
                         ? 'bg-emerald-50 border-emerald-300 shadow-xs'
                         : 'bg-white border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    <div className="flex items-center gap-2 truncate">
-                      <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold">
-                        <Video className="w-4 h-4" />
-                      </div>
-                      <div className="truncate">
-                        <p className="font-bold text-xs text-slate-900 truncate">{sv.name}</p>
-                        <p className="text-[10px] text-slate-400 font-mono">{formatBytes(sv.sizeBytes)} • {sv.format.toUpperCase()}</p>
-                      </div>
-                    </div>
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDownload(sv);
-                      }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-100"
+                      type="button"
+                      className="fb-detail-media-choice-select"
+                      aria-pressed={activeShortVideo?.id === sv.id}
+                      onClick={() => setActiveShortVideo(sv)}
+                    >
+                      <span className="fb-detail-video-icon"><Video className="h-4 w-4" /></span>
+                      <span className="fb-detail-video-copy">
+                        <span className="fb-detail-video-title">{sv.name}</span>
+                        <span className="fb-detail-video-notes">{formatBytes(sv.sizeBytes)} · {sv.format.toUpperCase()}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownload(sv)}
+                      className="fb-detail-media-download"
+                      aria-label={`Download ${sv.name}`}
                     >
                       <Download className="w-4 h-4" />
                     </button>
@@ -799,88 +793,103 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
 
       {/* Tab 5: Notes & Key Takeaways */}
       {activeTab === 'notes' && (
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-6">
-          {material.keyDefinitions?.length ? (
-            <section aria-labelledby="material-definitions-title">
-              <div className="mb-3 flex items-center gap-2">
-                <BookOpen className="h-4 w-4 text-amber-500" />
-                <h3 id="material-definitions-title" className="font-black text-base text-slate-900">
-                  Key Definitions
-                </h3>
-              </div>
-              <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {material.keyDefinitions.map(({ term, definition }, index) => (
-                  <div key={`${term}-${index}`} className="rounded-xl border border-amber-200/70 bg-amber-50/40 p-3">
-                    <dt className="text-xs font-extrabold text-slate-900">{term}</dt>
-                    <dd className="mt-1 text-xs leading-relaxed text-slate-600">{definition}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ) : null}
-
-          {/* Key Takeaways Interactive Checklist */}
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-500" />
-                <h3 className="font-black text-slate-900 text-base">
-                  Interactive Key Takeaways Checklist
-                </h3>
-              </div>
-              <span className="text-xs text-slate-500 font-semibold">
-                {masteredTakeaways.length} of {material.keyTakeaways.length} mastered
-              </span>
+        <div className="fb-detail-panel bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-6">
+          {noteCount === 0 ? (
+            <div className="fb-detail-empty">
+              <BookOpen className="h-8 w-8" />
+              <p>No notes or takeaways yet</p>
+              <button type="button" onClick={() => onEdit(material)}>Add study notes</button>
             </div>
+          ) : (
+            <>
+              {material.keyDefinitions?.length ? (
+                <section aria-labelledby="material-definitions-title">
+                  <div className="mb-3 flex items-center gap-2">
+                    <BookOpen className="h-4 w-4 text-amber-500" />
+                    <h3 id="material-definitions-title" className="font-black text-base text-slate-900">
+                      Key Definitions
+                    </h3>
+                  </div>
+                  <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {material.keyDefinitions.map(({ term, definition }, index) => (
+                      <div key={`${term}-${index}`} className="rounded-xl border border-amber-200/70 bg-amber-50/40 p-3">
+                        <dt className="text-xs font-extrabold text-slate-900">{term}</dt>
+                        <dd className="mt-1 text-xs leading-relaxed text-slate-600">{definition}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              ) : null}
 
-            <div className="space-y-2">
-              {material.keyTakeaways.map((takeaway, idx) => {
-                const isChecked = masteredTakeaways.includes(idx);
-                return (
-                  <div
-                    key={idx}
-                    onClick={() => toggleMastered(idx)}
-                    className={`p-3.5 rounded-2xl border cursor-pointer transition-all flex items-start gap-3 ${
-                      isChecked
-                        ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
-                        : 'bg-slate-50/80 border-slate-200 text-slate-800 hover:bg-slate-100'
-                    }`}
-                  >
-                    <div className={`mt-0.5 w-5 h-5 rounded-lg flex items-center justify-center border transition-colors ${
-                      isChecked ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-300 bg-white'
-                    }`}>
-                      {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+              {material.keyTakeaways.length > 0 && (
+                <section>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-amber-500" />
+                      <h3 className="font-black text-base text-slate-900">Key Takeaways</h3>
                     </div>
-                    <p className={`text-xs sm:text-sm font-medium leading-relaxed ${isChecked ? 'line-through text-slate-500' : ''}`}>
-                      {takeaway}
-                    </p>
+                    <span className="text-xs font-semibold text-slate-500">
+                      {masteredTakeaways.length} of {material.keyTakeaways.length} mastered
+                    </span>
                   </div>
-                );
-              })}
-            </div>
-          </div>
+                  <div className="space-y-2">
+                    {material.keyTakeaways.map((takeaway, idx) => {
+                      const isChecked = masteredTakeaways.includes(idx);
+                      return (
+                        <button
+                          key={`${idx}-${takeaway}`}
+                          type="button"
+                          aria-pressed={isChecked}
+                          onClick={() => toggleMastered(idx)}
+                          className={`fb-detail-takeaway p-3.5 rounded-2xl border transition-all flex items-start gap-3 ${
+                            isChecked
+                              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                              : 'bg-slate-50/80 border-slate-200 text-slate-800 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className={`mt-0.5 w-5 h-5 shrink-0 rounded-lg flex items-center justify-center border transition-colors ${
+                            isChecked ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-300 bg-white'
+                          }`}>
+                            {isChecked && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                          </span>
+                          <span className={`text-left text-xs sm:text-sm font-medium leading-relaxed ${isChecked ? 'line-through text-slate-500' : ''}`}>
+                            {takeaway}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
-          <hr className="border-slate-200" />
+              {material.notesMarkdown && (
+                <section>
+                  <h3 className="mb-3 font-black text-base text-slate-900">Detailed Study Notes</h3>
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 font-mono text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
+                    {material.notesMarkdown}
+                  </div>
+                </section>
+              )}
 
-          {/* Markdown Notes */}
-          <div>
-            <h3 className="font-black text-slate-900 text-base mb-3">
-              Detailed Study Notes
-            </h3>
-            {material.notesMarkdown ? (
-              <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 font-mono text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
-                {material.notesMarkdown}
-              </div>
-            ) : (
-              <p className="text-xs text-slate-400 italic">No notes written yet. Click Edit to write notes.</p>
-            )}
-          </div>
+              {material.keyTakeaways.length > 0 && (
+                <button
+                  type="button"
+                  className="fb-detail-recall-toggle"
+                  onClick={() => setShowRecallCards((show) => !show)}
+                  aria-expanded={showRecallCards}
+                >
+                  <Layers className="h-4 w-4" />
+                  {showRecallCards ? 'Hide recall cards' : 'Practice recall cards'}
+                </button>
+              )}
+            </>
+          )}
         </div>
       )}
 
-      {/* Tab 6: Active Recall Quiz Mode */}
-      {activeTab === 'quiz' && (
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-6">
+      {/* Active Recall Quiz Mode */}
+      {activeTab === 'notes' && showRecallCards && (
+        <div className="fb-detail-panel bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 space-y-6">
           <div>
             <h3 className="font-black text-slate-900 text-base">
               Active Recall Flashcards for {material.title}
@@ -891,68 +900,164 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
           </div>
 
           {material.keyTakeaways.length === 0 ? (
-            <p className="text-xs text-slate-500 text-center py-8">
-              Add key takeaways to this material to automatically generate active recall cards!
-            </p>
-          ) : (
-            <div className="max-w-xl mx-auto space-y-4">
-              {/* Flashcard Box */}
-              <div
-                onClick={() => setIsFlipped(!isFlipped)}
-                className="w-full min-h-[220px] p-8 rounded-3xl border-2 border-indigo-200 bg-gradient-to-br from-[#111619] to-[#1B242A] shadow-sm flex flex-col justify-between items-center text-center cursor-pointer transition-all hover:border-indigo-400 group"
-              >
-                <span className="text-[11px] font-black tracking-wider uppercase text-indigo-500">
-                  {isFlipped ? 'Answer & Core Takeaway' : `Recall Question #${quizIndex + 1}`}
-                </span>
-
-                <div className="my-auto py-4">
-                  {isFlipped ? (
-                    <p className="text-base sm:text-lg font-bold text-slate-900 leading-relaxed">
-                      {material.keyTakeaways[quizIndex]}
-                    </p>
-                  ) : (
-                    <p className="text-base sm:text-lg font-bold text-indigo-950 leading-relaxed">
-                      What is the core rule or takeaway regarding takeaway #{quizIndex + 1}?
-                    </p>
-                  )}
-                </div>
-
-                <span className="text-[11px] font-semibold text-slate-400 group-hover:text-indigo-600">
-                  (Click card to {isFlipped ? 'hide answer' : 'reveal answer'})
-                </span>
-              </div>
-
-              {/* Navigation Controls */}
-              <div className="flex items-center justify-between">
-                <button
-                  disabled={quizIndex === 0}
-                  onClick={() => {
-                    setQuizIndex(quizIndex - 1);
-                    setIsFlipped(false);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-xs font-bold text-slate-700"
-                >
-                  Previous Card
-                </button>
-
-                <span className="text-xs font-mono font-bold text-slate-500">
-                  {quizIndex + 1} of {material.keyTakeaways.length}
-                </span>
-
-                <button
-                  disabled={quizIndex >= material.keyTakeaways.length - 1}
-                  onClick={() => {
-                    setQuizIndex(quizIndex + 1);
-                    setIsFlipped(false);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-xs font-bold text-white shadow-xs"
-                >
-                  Next Card
-                </button>
-              </div>
+            <div className="fb-detail-empty">
+              <Layers className="h-8 w-8" />
+              <p>No quiz cards yet</p>
+              <button type="button" onClick={() => onEdit(material)}>Add key takeaways</button>
             </div>
+          ) : (
+            <>
+              <section>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-amber-500" />
+                    <h3 className="font-black text-base text-slate-900">Key Takeaways</h3>
+                  </div>
+                  <span className="text-xs font-semibold text-slate-500">
+                    {masteredTakeaways.length} of {material.keyTakeaways.length} mastered
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {material.keyTakeaways.map((takeaway, idx) => {
+                    const isChecked = masteredTakeaways.includes(idx);
+                    return (
+                      <button
+                        key={`${idx}-${takeaway}`}
+                        type="button"
+                        aria-pressed={isChecked}
+                        onClick={() => toggleMastered(idx)}
+                        className={`fb-detail-takeaway p-3.5 rounded-2xl border transition-all flex items-start gap-3 ${
+                          isChecked
+                            ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                            : 'bg-slate-50/80 border-slate-200 text-slate-800 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className={`mt-0.5 w-5 h-5 shrink-0 rounded-lg flex items-center justify-center border transition-colors ${
+                          isChecked ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-300 bg-white'
+                        }`}>
+                          {isChecked && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                        </span>
+                        <span className={`text-left text-xs sm:text-sm font-medium leading-relaxed ${isChecked ? 'line-through text-slate-500' : ''}`}>
+                          {takeaway}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <div className="max-w-xl mx-auto space-y-4">
+                <button
+                  type="button"
+                  onClick={() => setIsFlipped(!isFlipped)}
+                  aria-pressed={isFlipped}
+                  className="w-full min-h-[220px] p-8 rounded-3xl border-2 border-indigo-200 bg-gradient-to-br from-[#111619] to-[#1B242A] shadow-sm flex flex-col justify-between items-center text-center cursor-pointer transition-all hover:border-indigo-400 group"
+                >
+                  <span className="text-[11px] font-black tracking-wider uppercase text-indigo-500">
+                    {isFlipped ? 'Answer & Core Takeaway' : `Recall Question #${quizIndex + 1}`}
+                  </span>
+
+                  <div className="my-auto py-4">
+                    {isFlipped ? (
+                      <p className="text-base sm:text-lg font-bold text-slate-900 leading-relaxed">
+                        {material.keyTakeaways[quizIndex]}
+                      </p>
+                    ) : (
+                      <p className="text-base sm:text-lg font-bold text-indigo-950 leading-relaxed">
+                        What is the core rule or takeaway regarding takeaway #{quizIndex + 1}?
+                      </p>
+                    )}
+                  </div>
+
+                  <span className="text-[11px] font-semibold text-slate-400 group-hover:text-indigo-600">
+                    (Click card to {isFlipped ? 'hide answer' : 'reveal answer'})
+                  </span>
+                </button>
+
+                {/* Navigation Controls */}
+                <div className="flex items-center justify-between">
+                  <button
+                    disabled={quizIndex === 0}
+                    onClick={() => {
+                      setQuizIndex(quizIndex - 1);
+                      setIsFlipped(false);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-xs font-bold text-slate-700"
+                  >
+                    Previous Card
+                  </button>
+
+                  <span className="text-xs font-mono font-bold text-slate-500">
+                    {quizIndex + 1} of {material.keyTakeaways.length}
+                  </span>
+
+                  <button
+                    disabled={quizIndex >= material.keyTakeaways.length - 1}
+                    onClick={() => {
+                      setQuizIndex(quizIndex + 1);
+                      setIsFlipped(false);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-xs font-bold text-white shadow-xs"
+                  >
+                    Next Card
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </div>
+      )}
+
+      {isSummaryOpen && (
+        <dialog
+          ref={summaryDialogRef}
+          className="fb-detail-summary-dialog"
+          aria-labelledby="material-summary-title"
+          onClose={() => setIsSummaryOpen(false)}
+        >
+          <div className="fb-detail-summary-header">
+            <div>
+              <span><Sparkles className="h-4 w-4" /> STUDY ASSISTANT</span>
+              <h2 id="material-summary-title">AI Summary</h2>
+            </div>
+            <button type="button" onClick={() => summaryDialogRef.current?.close()} aria-label="Close summary">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <div
+            className="fb-detail-summary-drag-handle"
+            aria-hidden="true"
+            onTouchStart={handleSummaryTouchStart}
+            onTouchEnd={handleSummaryTouchEnd}
+          >
+            <span aria-hidden="true" />
+          </div>
+          <p className="fb-detail-summary-context">
+            {summaryDocumentName
+              ? `${summaryDocumentName} · Your place in the reader is saved`
+              : 'Uses this material’s saved details and notes, plus extracted text when available.'}
+          </p>
+          {isSummarizing && (
+            <div role="status" className="fb-detail-summary-loading">
+              <LoaderCircle className="h-5 w-5 animate-spin" /> Preparing your study summary…
+            </div>
+          )}
+          {summaryError && <p role="alert" className="fb-detail-error">{summaryError}</p>}
+          {materialSummary && (
+            <div className="fb-detail-summary-content">
+              <span className={`fb-detail-summary-source${materialSummary.source === 'fallback' ? ' is-fallback' : ''}`}>
+                {materialSummary.source === 'fallback' ? 'Offline sample' : 'AI generated'}
+              </span>
+              <p>{materialSummary.summary}</p>
+              {materialSummary.keyTakeaways.length > 0 && (
+                <div>
+                  <h3>Key takeaways</h3>
+                  <ul>{materialSummary.keyTakeaways.map((takeaway, index) => <li key={`${index}-${takeaway}`}>{takeaway}</li>)}</ul>
+                </div>
+              )}
+            </div>
+          )}
+        </dialog>
       )}
 
       {isDeleteDialogOpen && (

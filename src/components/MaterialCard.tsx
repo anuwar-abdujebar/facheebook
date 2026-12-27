@@ -164,14 +164,20 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
     'inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
 
   return (
-    <div
-      onClick={() => onOpenDetail(material)}
-      className={`group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5 ${
+    <article
+      className={`fb-library-material-card group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5 ${
         isInactiveAlert
           ? 'border-amber-400 ring-1 ring-amber-200'
           : 'border-slate-300 hover:border-blue-400'
       }`}
     >
+      <button
+        type="button"
+        className="fb-material-card-open-overlay"
+        onClick={() => onOpenDetail(material)}
+        aria-label={`Open ${material.title}`}
+        title={`Open ${material.title}`}
+      />
       {isInactiveAlert && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-100 px-3 py-2 text-amber-950">
           <div className="flex items-center gap-2 text-xs font-extrabold">
@@ -326,7 +332,7 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-3">
+        <div className="fb-card-actions flex items-center justify-between gap-2 border-t border-slate-200 pt-3">
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -388,6 +394,6 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
           }}
         />
       )}
-    </div>
+    </article>
   );
 };
