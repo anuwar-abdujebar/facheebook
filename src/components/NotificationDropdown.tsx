@@ -52,6 +52,17 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
     };
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnNativeBack = (event: Event) => {
+      if (showSettings) setShowSettings(false);
+      else setIsOpen(false);
+      event.preventDefault();
+    };
+    window.addEventListener('facheebook:android-back', closeOnNativeBack);
+    return () => window.removeEventListener('facheebook:android-back', closeOnNativeBack);
+  }, [isOpen, showSettings]);
+
   const handleEnableDesktopAlerts = async () => {
     if (!('Notification' in window)) {
       alert('Desktop notifications are not supported in this browser window.');
