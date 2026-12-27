@@ -1529,3 +1529,540 @@ html[data-theme="light"] ::-webkit-scrollbar-thumb {
 html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
   background: #805b12;
 }
+
+.fb-home-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+@media (max-width: 640px) {
+  .fb-app-navbar {
+    top: var(--fb-safe-top);
+    background: rgba(17, 22, 25, .96) !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .22);
+    backdrop-filter: blur(16px);
+  }
+
+  .fb-app-navbar .fb-primary-nav {
+    display: none !important;
+  }
+
+  .fb-app-navbar .fb-navbar-add {
+    width: 42px;
+    padding-inline: 0;
+    border-radius: 14px;
+  }
+
+  .fb-app-navbar .fb-navbar-add span {
+    display: none;
+  }
+
+  .fb-main {
+    padding: 12px 12px calc(7rem + var(--fb-safe-bottom));
+  }
+
+  .fb-home-dashboard {
+    gap: 14px;
+  }
+
+  .fb-home-hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    padding: 22px 18px 18px !important;
+    border-radius: 26px !important;
+    background-image:
+      radial-gradient(ellipse at 100% 0%, rgba(244, 199, 91, .18), transparent 48%),
+      linear-gradient(145deg, #172126 0%, #111619 54%, #0b0e10 100%) !important;
+    box-shadow: 0 18px 38px rgba(0, 0, 0, .24), inset 0 1px rgba(255, 255, 255, .06) !important;
+  }
+
+  .fb-home-hero::after {
+    position: absolute;
+    z-index: -1;
+    top: -58px;
+    right: -48px;
+    width: 178px;
+    height: 178px;
+    border: 1px solid rgba(244, 199, 91, .17);
+    border-radius: 50%;
+    box-shadow: 0 0 0 18px rgba(244, 199, 91, .035), 0 0 0 38px rgba(244, 199, 91, .025);
+    content: "";
+    pointer-events: none;
+  }
+
+  .fb-home-hero h1 {
+    max-width: 17ch;
+    font-size: clamp(1.8rem, 8vw, 2.25rem);
+    line-height: 1.06;
+    letter-spacing: -.045em;
+  }
+
+  .fb-home-hero > div:last-child {
+    gap: 9px;
+  }
+
+  .fb-home-hero > div:last-child > button {
+    min-height: 48px;
+    border-radius: 14px;
+  }
+
+  .fb-home-alerts {
+    display: grid;
+    gap: 8px;
+    order: 1;
+  }
+
+  .fb-home-daily-focus {
+    order: 2;
+    overflow: hidden;
+    border-color: rgba(244, 199, 91, .28) !important;
+    border-radius: 22px !important;
+    background-image: linear-gradient(145deg, rgba(244, 199, 91, .08), transparent 62%) !important;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, .16) !important;
+  }
+
+  .fb-home-daily-focus h2 {
+    font-size: 1.05rem;
+    letter-spacing: -.02em;
+  }
+
+  .fb-home-daily-focus [role="progressbar"] {
+    height: 9px;
+  }
+
+  .fb-home-today-link {
+    min-height: 44px;
+    border-color: rgba(244, 199, 91, .3) !important;
+    color: var(--fb-gold) !important;
+  }
+
+  .fb-overview-grid {
+    order: 3;
+    gap: 9px;
+    margin: 0;
+  }
+
+  .fb-overview-card {
+    min-height: 88px;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 13px 11px;
+    border-radius: 18px;
+    background: linear-gradient(145deg, rgba(27, 36, 42, .98), rgba(17, 22, 25, .98));
+  }
+
+  .fb-overview-icon {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+  }
+
+  .fb-overview-card strong {
+    display: block;
+    font-size: 1.35rem;
+    line-height: 1.1;
+  }
+
+  .fb-overview-card small {
+    display: block;
+    margin-top: 3px;
+    line-height: 1.25;
+  }
+
+  .fb-home-feature-grid {
+    order: 4;
+    gap: 12px;
+  }
+
+  .fb-home-continue-card,
+  .fb-home-plan-card {
+    padding: 16px !important;
+    border-radius: 21px !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, .14) !important;
+  }
+
+  .fb-home-continue-card button,
+  .fb-home-plan-card button {
+    min-height: 44px;
+  }
+
+  .fb-home-rhythm {
+    order: 5;
+    padding: 17px !important;
+    border-radius: 21px !important;
+    background-image:
+      radial-gradient(ellipse at 100% 0%, rgba(244, 199, 91, .16), transparent 52%),
+      linear-gradient(145deg, #172126, #0b0e10) !important;
+  }
+
+  .fb-mobile-dock {
+    left: 10px;
+    right: 10px;
+    bottom: calc(8px + var(--fb-safe-bottom));
+    gap: 4px;
+    padding: 7px;
+    border-color: rgba(244, 199, 91, .24);
+    border-radius: 21px;
+    background: rgba(13, 17, 19, .94);
+    box-shadow: 0 16px 38px rgba(0, 0, 0, .42), 0 2px 10px rgba(244, 199, 91, .06);
+  }
+
+  .fb-mobile-dock button {
+    min-height: 52px;
+    gap: 4px;
+    border-radius: 15px;
+    font-size: 10px;
+    letter-spacing: .005em;
+  }
+
+  .fb-mobile-dock button.is-active:not(.fb-dock-add) {
+    color: #ffe39a;
+    background: rgba(244, 199, 91, .12);
+  }
+
+  .fb-mobile-dock .fb-dock-add {
+    min-height: 52px;
+    border: 1px solid rgba(255, 255, 255, .22);
+    border-radius: 16px;
+    background: linear-gradient(155deg, #ffdc82, #f4c75b 68%, #e6ad2e);
+    box-shadow: 0 5px 14px rgba(244, 199, 91, .2);
+  }
+}
+
+html[data-theme="light"] .fb-app-navbar {
+  background: rgba(255, 255, 255, .96) !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+
+html[data-theme="light"] .fb-home-daily-focus {
+  border-color: #fcd34d !important;
+  background-image: linear-gradient(145deg, #fffbeb, #ffffff 70%) !important;
+}
+
+html[data-theme="light"] .fb-home-today-link {
+  color: #713f12 !important;
+}
+
+html[data-theme="light"] .fb-home-hero::after {
+  border-color: rgba(128, 91, 18, .17);
+  box-shadow: 0 0 0 18px rgba(128, 91, 18, .035), 0 0 0 38px rgba(128, 91, 18, .025);
+}
+
+html[data-theme="light"] .fb-mobile-dock {
+  background: rgba(255, 255, 255, .96);
+}
+
+/* Profile editor: a warm, focused workspace that adapts into a mobile sheet. */
+.fb-profile-dialog {
+  background: #111719 !important;
+  border-color: rgba(244, 199, 91, .2) !important;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, .55), 0 2px 18px rgba(244, 199, 91, .05);
+}
+
+.fb-profile-header {
+  background-image:
+    radial-gradient(ellipse at 0% 0%, rgba(244, 199, 91, .13), transparent 48%),
+    linear-gradient(120deg, #111719, #1b2428 62%, #0b0e10) !important;
+  border-bottom-color: rgba(244, 199, 91, .2) !important;
+}
+
+.fb-profile-body {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.fb-profile-step-intro {
+  position: relative;
+  overflow: hidden;
+  padding: 18px 20px;
+  border: 1px solid rgba(244, 199, 91, .19);
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(244, 199, 91, .12), transparent 48%),
+    linear-gradient(135deg, rgba(31, 40, 43, .96), rgba(18, 24, 26, .96));
+}
+
+.fb-profile-step-copy > p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  color: #f4c75b;
+  font-size: .62rem;
+  font-weight: 900;
+  letter-spacing: .14em;
+}
+
+.fb-profile-step-copy > p span {
+  color: #aeb6b8;
+  font-size: .58rem;
+  letter-spacing: .09em;
+}
+
+.fb-profile-step-copy h4 {
+  margin: 9px 0 3px;
+  color: #f8fafc;
+  font-size: 1.08rem;
+  font-weight: 850;
+  letter-spacing: -.025em;
+}
+
+.fb-profile-step-copy > span {
+  color: #aeb6b8;
+  font-size: .78rem;
+  line-height: 1.45;
+}
+
+.fb-profile-step-progress {
+  height: 3px;
+  margin-top: 15px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .1);
+}
+
+.fb-profile-step-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #b8860b, #f4c75b);
+  transition: width .25s ease;
+}
+
+.fb-profile-steps {
+  background: #1b2326 !important;
+  border: 1px solid rgba(255, 255, 255, .06);
+}
+
+.fb-profile-step-button {
+  color: #aeb6b8 !important;
+}
+
+.fb-profile-step-button[aria-pressed="true"] {
+  color: #171b1c !important;
+  background: linear-gradient(135deg, #ffdf8b, #f4c75b) !important;
+  box-shadow: 0 3px 12px rgba(244, 199, 91, .16) !important;
+}
+
+.fb-profile-step-button:focus-visible,
+.fb-profile-actions button:focus-visible,
+.fb-profile-view button:focus-visible,
+.fb-profile-header button:focus-visible {
+  outline: 2px solid #f4c75b;
+  outline-offset: 2px;
+}
+
+.fb-profile-save-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 14px;
+  border: 1px solid rgba(251, 113, 133, .32);
+  border-radius: 14px;
+  color: #fecdd3;
+  background: rgba(159, 18, 57, .16);
+  font-size: .78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.fb-profile-save-error > div > p:first-child {
+  margin: 0 0 3px;
+  color: #ffe4e6;
+}
+
+.fb-profile-save-error > div > p:last-child {
+  margin: 0;
+  color: #fda4af;
+}
+
+.fb-profile-error-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border-radius: 9px;
+  color: #fda4af;
+  background: rgba(251, 113, 133, .14);
+}
+
+.fb-profile-actions {
+  border-top-color: rgba(255, 255, 255, .1) !important;
+}
+
+.fb-profile-form input,
+.fb-profile-form select,
+.fb-profile-form textarea {
+  border-color: rgba(148, 163, 184, .28);
+}
+
+html[data-theme="light"] .fb-profile-dialog {
+  background: #f8fafc !important;
+  border-color: #d6d3d1 !important;
+}
+
+html[data-theme="light"] .fb-profile-header {
+  background-image:
+    radial-gradient(ellipse at 0% 0%, rgba(244, 199, 91, .16), transparent 48%),
+    linear-gradient(120deg, #ffffff, #f8fafc 62%, #fffaf0) !important;
+}
+
+html[data-theme="light"] .fb-profile-step-intro {
+  border-color: #e7d8ad;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(244, 199, 91, .15), transparent 48%),
+    linear-gradient(135deg, #fffdf7, #f8fafc);
+}
+
+html[data-theme="light"] .fb-profile-step-copy h4 {
+  color: #17202a;
+}
+
+html[data-theme="light"] .fb-profile-step-copy > span,
+html[data-theme="light"] .fb-profile-step-copy > p span {
+  color: #64748b;
+}
+
+html[data-theme="light"] .fb-profile-steps {
+  border-color: #e2e8f0;
+  background: #f1f5f9 !important;
+}
+
+html[data-theme="light"] .fb-profile-step-button {
+  color: #475569 !important;
+}
+
+html[data-theme="light"] .fb-profile-step-button[aria-pressed="true"] {
+  color: #171b1c !important;
+}
+
+html[data-theme="light"] .fb-profile-save-error {
+  color: #881337;
+  background: #fff1f2;
+}
+
+html[data-theme="light"] .fb-profile-save-error > div > p:first-child {
+  color: #881337;
+}
+
+html[data-theme="light"] .fb-profile-save-error > div > p:last-child {
+  color: #9f1239;
+}
+
+html[data-theme="light"] .fb-profile-actions {
+  border-top-color: #e2e8f0 !important;
+}
+
+@media (max-width: 640px) {
+  .fb-profile-overlay {
+    align-items: flex-end;
+    justify-content: center;
+    overflow: hidden;
+    padding: var(--fb-safe-top) 0 0;
+  }
+
+  .fb-profile-dialog {
+    width: 100%;
+    max-width: none;
+    height: calc(100dvh - var(--fb-safe-top));
+    max-height: calc(100dvh - var(--fb-safe-top));
+    margin: 0;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+    border-left: 0 !important;
+    border-radius: 24px 24px 0 0 !important;
+  }
+
+  .fb-profile-header {
+    padding: 16px 18px !important;
+  }
+
+  .fb-profile-header button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .fb-profile-body {
+    min-height: 0;
+    flex: 1 1 auto;
+    padding: 16px 16px calc(16px + var(--fb-safe-bottom)) !important;
+  }
+
+  .fb-profile-step-intro {
+    padding: 15px 16px;
+    border-radius: 16px;
+  }
+
+  .fb-profile-step-copy h4 {
+    font-size: 1rem;
+  }
+
+  .fb-profile-step-copy > span {
+    font-size: .74rem;
+  }
+
+  .fb-profile-step-button {
+    display: flex;
+    min-height: 52px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 3px !important;
+    font-size: .68rem !important;
+  }
+
+  .fb-profile-step-button > span {
+    margin: 0 !important;
+    font-size: .59rem !important;
+    line-height: 1;
+  }
+
+  .fb-profile-form input,
+  .fb-profile-form select,
+  .fb-profile-form textarea {
+    min-height: 48px;
+  }
+
+  .fb-profile-form[data-profile-section="personal"] .fb-profile-live-preview,
+  .fb-profile-form[data-profile-section="education"] .fb-profile-live-preview {
+    display: none;
+  }
+
+  .fb-profile-actions {
+    position: sticky;
+    z-index: 2;
+    bottom: calc(-16px - var(--fb-safe-bottom));
+    margin: 0 -16px calc(-16px - var(--fb-safe-bottom));
+    padding: 12px 16px calc(12px + var(--fb-safe-bottom));
+    background: linear-gradient(180deg, rgba(17, 23, 25, .94), #111719 36%);
+    backdrop-filter: blur(14px);
+  }
+
+  .fb-profile-actions button,
+  .fb-profile-view button {
+    min-height: 44px;
+  }
+
+  .fb-profile-view > .fb-student-card {
+    padding: 16px;
+  }
+
+  .fb-profile-account-tools button {
+    min-height: 44px;
+  }
+
+  html[data-theme="light"] .fb-profile-actions {
+    background: linear-gradient(180deg, rgba(248, 250, 252, .94), #f8fafc 36%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fb-profile-step-progress > span {
+    transition: none;
+  }
+}
