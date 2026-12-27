@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   GraduationCap, School, User, Mail, BookOpen, CheckCircle2, 
   X, Sparkles, Award, ShieldCheck, ArrowRight, RefreshCw, IdCard, 
-  Building2, Hash, Edit3, Heart, Plus, Settings, Download
+  Building2, Hash, Edit3, Heart, Plus, Settings, Download, AlertTriangle
 } from 'lucide-react';
 import { StudentProfile, EducationLevelType, UniversityYear, HighSchoolGrade } from '../types';
 import confetti from 'canvas-confetti';
@@ -195,13 +195,32 @@ export const StudentRegistrationModal: React.FC<StudentRegistrationModalProps> =
   const focusDisplayName = educationLevel === 'university' 
     ? (majorFaculty || 'Major / Field of Study') 
     : (academicStream === 'Other' ? (customStream.trim() || 'Academic Track') : (academicStream || 'Academic Track'));
+  const profileStep = activeProfileSection === 'personal'
+    ? 1
+    : activeProfileSection === 'education'
+      ? 2
+      : 3;
+  const activeSectionCopy = {
+    personal: {
+      title: 'A little about you',
+      description: 'Add your name and an optional student email.',
+    },
+    education: {
+      title: 'Your learning stage',
+      description: 'Choose your current school level and add academic details.',
+    },
+    focus: {
+      title: 'Make it yours',
+      description: 'Choose the subjects you want FacheeBook to keep in focus.',
+    },
+  }[activeProfileSection];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-3 sm:my-6 animate-in fade-in zoom-in-95 duration-200 max-h-[94dvh] flex flex-col">
+    <div className="fb-profile-overlay fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+      <div className="fb-profile-dialog relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-3 sm:my-6 animate-in fade-in zoom-in-95 duration-200 max-h-[94dvh] flex flex-col">
         
         {/* Header Ribbon */}
-        <div className="fb-student-modal-header bg-gradient-to-r from-[#111619] via-[#1B242A] to-[#080A0B] text-white p-4 sm:p-6 flex items-start justify-between gap-2 shrink-0 border-b border-indigo-900/50">
+        <div className="fb-student-modal-header fb-profile-header bg-gradient-to-r from-[#111619] via-[#1B242A] to-[#080A0B] text-white p-4 sm:p-6 flex items-start justify-between gap-2 shrink-0 border-b border-indigo-900/50">
           <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
             <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-indigo-600/30 border border-indigo-400/40 text-amber-300 flex items-center justify-center shadow-inner">
               <IdCard className="w-6 h-6 text-amber-400" />
@@ -233,11 +252,11 @@ export const StudentRegistrationModal: React.FC<StudentRegistrationModalProps> =
         </div>
 
         {/* Modal Body: Scrollable */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+        <div className="fb-profile-body p-4 sm:p-5 overflow-y-auto space-y-4">
 
           {/* VIEW MODE: If already registered and not currently editing, show Digital Student Card & Profile Details */}
           {currentProfile && !isEditing ? (
-            <div className="space-y-4">
+            <div className="fb-profile-view space-y-4">
               {/* Digital Student ID Card */}
               <div className="fb-student-card relative overflow-hidden bg-gradient-to-br from-[#111619] via-[#1B242A] to-[#080A0B] text-white rounded-2xl p-4 sm:p-5 shadow-lg border-2 border-indigo-500/30">
                 <div className="absolute -right-12 -top-12 w-48 h-48 bg-indigo-500/15 rounded-full blur-2xl pointer-events-none" />
@@ -327,7 +346,7 @@ export const StudentRegistrationModal: React.FC<StudentRegistrationModalProps> =
                 )}
               </div>
 
-              <section aria-label="Account tools" className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-center">
+              <section aria-label="Account tools" className="fb-profile-account-tools flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:flex-row sm:items-center">
                 <div className="mr-auto min-w-0">
                   <h4 className="text-xs font-bold text-slate-800">Account tools</h4>
                   <p className="text-[11px] text-slate-500">Preferences and study data stay in their own areas.</p>
@@ -387,8 +406,23 @@ export const StudentRegistrationModal: React.FC<StudentRegistrationModalProps> =
             </div>
           ) : (
             /* EDIT / REGISTRATION FORM */
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div role="group" aria-label="Profile sections" className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+            <form
+              onSubmit={handleSubmit}
+              data-profile-section={activeProfileSection}
+              className="fb-profile-form space-y-4"
+            >
+              <div className="fb-profile-step-intro">
+                <div className="fb-profile-step-copy">
+                  <p>{currentProfile ? 'EDIT YOUR PROFILE' : 'PROFILE SETUP'} <span>STEP {profileStep} OF 3</span></p>
+                  <h4>{activeSectionCopy.title}</h4>
+                  <span>{activeSectionCopy.description}</span>
+                </div>
+                <div className="fb-profile-step-progress" aria-hidden="true">
+                  <span style={{ width: `${(profileStep / 3) * 100}%` }} />
+                </div>
+              </div>
+
+              <div role="group" aria-label="Profile sections" className="fb-profile-steps grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
                 {([
                   { id: 'personal', label: 'Personal' },
                   { id: 'education', label: 'Education' },
@@ -399,7 +433,7 @@ export const StudentRegistrationModal: React.FC<StudentRegistrationModalProps> =
                     type="button"
                     aria-pressed={activeProfileSection === section.id}
                     onClick={() => setActiveProfileSection(section.id)}
-                    className={`min-h-10 rounded-lg px-1.5 py-2 text-[11px] font-bold transition-colors sm:text-xs ${
+                    className={`fb-profile-step-button min-h-10 rounded-lg px-1.5 py-2 text-[11px] font-bold transition-colors sm:text-xs ${
                       activeProfileSection === section.id
                         ? 'bg-white text-indigo-700 shadow-sm'
                         : 'text-slate-600 hover:text-slate-900'
@@ -411,7 +445,17 @@ export const StudentRegistrationModal: React.FC<StudentRegistrationModalProps> =
                 ))}
               </div>
 
-              {saveError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">{saveError}</p>}
+              {saveError && (
+                <div role="alert" className="fb-profile-save-error">
+                  <span className="fb-profile-error-icon" aria-hidden="true">
+                    <AlertTriangle className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-extrabold">Profile could not be saved</p>
+                    <p>{saveError}</p>
+                  </div>
+                </div>
+              )}
 
               {/* Education Level Primary Switcher */}
               {activeProfileSection === 'education' && (
@@ -752,7 +796,7 @@ export const StudentRegistrationModal: React.FC<StudentRegistrationModalProps> =
               )}
 
               {/* Live Preview Card */}
-              <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/90">
+              <div className="fb-profile-live-preview bg-slate-50 rounded-xl p-3 border border-slate-200/90">
                 <div className="mb-2 text-[11px] font-bold text-slate-500">
                   Live profile preview
                 </div>
@@ -777,7 +821,7 @@ export const StudentRegistrationModal: React.FC<StudentRegistrationModalProps> =
               </div>
 
               {/* Modal Actions */}
-              <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+              <div className="fb-profile-actions flex items-center justify-between pt-3 border-t border-slate-100">
                 {currentProfile ? (
                   <button
                     type="button"
