@@ -128,7 +128,7 @@ Apply the migrations from `supabase/migrations/` in this order using the Supabas
 9. `202612180001_expand_facheebook_id_counter.sql`
 10. `202612270001_repair_facheebook_id_counter.sql`
 
-The latest migration recreates a missing FU-ID counter table and seeds it from IDs already assigned to profiles, preventing duplicate IDs when profile saves resume. If an existing project reports that `public.facheebook_id_counters` is missing, apply migration 10 in the Supabase SQL Editor; it is safe to rerun.
+The latest migration recreates a missing FU-ID counter table and seeds it from IDs still present on profiles, while preserving any higher counter values already stored. If an existing project reports that `public.facheebook_id_counters` is missing, apply migration 10 in the Supabase SQL Editor; it is safe to rerun. If the counter was dropped after profiles were deleted, restore its high-water mark from a database backup first because deleted IDs cannot be inferred from surviving rows. The migration aborts if the active year's counter is already at PostgreSQL's integer limit.
 
 Community sharing requires a signed-in Supabase account and the community migrations. Local demo accounts do not publish community posts.
 
