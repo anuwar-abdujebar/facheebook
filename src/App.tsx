@@ -1472,7 +1472,7 @@ export default function App() {
             />
           </Suspense>
         ) : currentTab === 'home' ? (
-          <div className="space-y-5">
+          <div className="fb-home-dashboard">
             <section className="fb-home-hero rounded-3xl border border-amber-300/25 bg-gradient-to-br from-[#111619] via-[#1B242A] to-[#080A0B] p-6 shadow-xl shadow-black/20 sm:p-8">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
@@ -1534,7 +1534,7 @@ export default function App() {
             </section>
 
             {(cloudSyncError || (session?.user && !isLocalDemoUser && legacyDataAvailable && !legacyImportUsed) || (inactivityAlerts.length > 0 && !isHomeReviewReminderDismissed)) && (
-              <section aria-label="Needs attention" className="space-y-2">
+              <section aria-label="Needs attention" className="fb-home-alerts">
                 {session?.user && cloudSyncError && (
                   <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-rose-300 bg-rose-50 p-4 text-rose-900 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-start gap-3">
@@ -1624,7 +1624,7 @@ export default function App() {
               </div>
             </section>
 
-            <section aria-labelledby="home-today-summary" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <section aria-labelledby="home-today-summary" className="fb-home-daily-focus rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1653,7 +1653,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleOpenToday}
-                  className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+                  className="fb-home-today-link inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
                 >
                   <Target className="h-4 w-4" />
                   View today
@@ -1661,8 +1661,8 @@ export default function App() {
               </div>
             </section>
 
-            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,.75fr)]">
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="fb-home-feature-grid grid items-start gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,.75fr)]">
+              <section className="fb-home-continue-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-amber-800">{currentStudyMaterial ? 'Keep the momentum' : 'Quick start'}</p>
@@ -1706,7 +1706,7 @@ export default function App() {
                 )}
               </section>
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <section className="fb-home-plan-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-amber-800">Study plan</p>
@@ -1739,7 +1739,7 @@ export default function App() {
             </div>
 
             {userGamification && (
-              <section aria-label="Study rhythm summary" className="rounded-2xl border border-amber-200 bg-gradient-to-br from-slate-900 to-slate-800 p-5 text-white shadow-sm">
+              <section aria-label="Study rhythm summary" className="fb-home-rhythm rounded-2xl border border-amber-200 bg-gradient-to-br from-slate-900 to-slate-800 p-5 text-white shadow-sm">
                 <div className="flex items-center gap-3">
                   <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-300/10 text-amber-300"><Flame className="h-5 w-5" /></span>
                   <div>
