@@ -179,7 +179,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header
       onFocusCapture={onRevealNavigation}
-      className="sticky top-0 z-30 w-full border-b border-slate-300 bg-white shadow-md"
+      className="fb-app-navbar sticky top-0 z-30 w-full border-b border-slate-300 bg-white shadow-md"
     >
       <div className="mx-auto max-w-7xl px-3 sm:px-5 lg:px-8">
         {/* Brand and quick actions */}
@@ -321,7 +321,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenAddModal}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:px-4 max-[380px]:h-8 max-[380px]:gap-1 max-[380px]:px-2 max-[380px]:text-xs"
+              aria-label="Add study material"
+              title="Add study material"
+              className="fb-navbar-add inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:px-4 max-[380px]:h-8 max-[380px]:gap-1 max-[380px]:px-2 max-[380px]:text-xs"
             >
               <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">Add material</span>
