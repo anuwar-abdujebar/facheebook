@@ -1,4 +1,6 @@
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { ReadingMaterial, StudyTip, ReadingStatus, StudentProfile, UserStats, Badge, UserGamification } from './types';
 
 /** Optional counter increments applied alongside an XP award. */
@@ -540,6 +542,111 @@ export default function App() {
     setActiveConflict(next);
     current?.resolve(keepChanges);
   };
+
+  const handleNativeBack = useCallback(() => {
+    if (activeConflict) return;
+    if (isSettingsModalOpen) {
+      setIsSettingsModalOpen(false);
+      return;
+    }
+    if (isRegistrationModalOpen) {
+      setIsRegistrationModalOpen(false);
+      return;
+    }
+    if (isShareModalOpen) {
+      setIsShareModalOpen(false);
+      return;
+    }
+    if (isTimerModalOpen) {
+      setIsTimerModalOpen(false);
+      return;
+    }
+    if (isCalendarOpen) {
+      setIsCalendarOpen(false);
+      return;
+    }
+    if (isQuizModalOpen) {
+      setIsQuizModalOpen(false);
+      return;
+    }
+    if (isFlashcardModalOpen) {
+      setIsFlashcardModalOpen(false);
+      return;
+    }
+    if (isAddModalOpen) {
+      setIsAddModalOpen(false);
+      return;
+    }
+    if (isMobileMoreOpen) {
+      setIsMobileMoreOpen(false);
+      return;
+    }
+    if (selectedMaterialDetail) {
+      setSelectedMaterialDetail(null);
+      return;
+    }
+    if (currentTab !== 'home') {
+      setIsMobileMoreOpen(false);
+      setCurrentTab('home');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+
+    void CapacitorApp.exitApp().catch((error) => {
+      console.error('Could not exit FacheeBook after Android back navigation.', error);
+    });
+  }, [
+    activeConflict,
+    currentTab,
+    isAddModalOpen,
+    isCalendarOpen,
+    isFlashcardModalOpen,
+    isMobileMoreOpen,
+    isQuizModalOpen,
+    isRegistrationModalOpen,
+    isSettingsModalOpen,
+    isShareModalOpen,
+    isTimerModalOpen,
+    selectedMaterialDetail,
+  ]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let isCancelled = false;
+    let removeListener: (() => void) | undefined;
+
+    const registerBackButtonListener = async () => {
+      let listener: Awaited<ReturnType<typeof CapacitorApp.addListener>>;
+      try {
+        listener = await CapacitorApp.addListener('backButton', handleNativeBack);
+      } catch (error) {
+        console.error('Could not register Android back-button handling.', error);
+        return;
+      }
+
+      if (isCancelled) {
+        try {
+          await listener.remove();
+        } catch (error) {
+          console.error('Could not remove Android back-button handling.', error);
+        }
+        return;
+      }
+
+      removeListener = () => {
+        void listener.remove().catch((error) => {
+          console.error('Could not remove Android back-button handling.', error);
+        });
+      };
+    };
+
+    void registerBackButtonListener();
+    return () => {
+      isCancelled = true;
+      removeListener?.();
+    };
+  }, [handleNativeBack]);
 
   // Signed-in accounts use separate local databases; signed-out study data stays local.
   useEffect(() => {
