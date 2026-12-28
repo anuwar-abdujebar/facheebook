@@ -1529,11 +1529,11 @@ export default function App() {
     setIsShareModalOpen(true);
   };
 
-  const syncUndoToast = syncUndoNotice && (
+  const renderSyncUndoToast = (inline = false) => syncUndoNotice && (
     <StudySyncUndoToast
       conflictCount={syncUndoNotice.conflicts.length}
       error={syncUndoNotice.error ?? ''}
-      inline={isShareModalOpen}
+      inline={inline}
       onDismiss={() => dismissSyncUndoNotice(syncUndoNotice.id)}
       onUndo={handleUndoSyncChanges}
     />
@@ -2427,7 +2427,7 @@ export default function App() {
 
       {/* Modal 4: Share & Backup Modal */}
       {isShareModalOpen && (
-        <Suspense fallback={loadingFallback}>
+        <Suspense fallback={<>{loadingFallback}{renderSyncUndoToast()}</>}>
           <ShareModal
             isOpen={true}
             onClose={() => setIsShareModalOpen(false)}
@@ -2441,7 +2441,7 @@ export default function App() {
             cloudSyncError={cloudSyncError}
             isRetryingSync={isRetryingSync}
             onRetryCloudSync={() => void handleRetryCloudSync()}
-            syncUndoToast={syncUndoToast}
+            syncUndoToast={renderSyncUndoToast(true)}
             legacyImportAvailable={Boolean(session?.user && !isLocalDemoUser && legacyDataAvailable && !legacyImportUsed)}
             isImportingLegacyData={isImportingLegacyData}
             onImportLegacyData={() => void handleImportLegacyDeviceData()}
@@ -2574,7 +2574,7 @@ export default function App() {
         </div>
       )}
 
-      {!isShareModalOpen && syncUndoToast}
+      {!isShareModalOpen && renderSyncUndoToast()}
 
     </div>
   );
