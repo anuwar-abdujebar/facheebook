@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StudyTip } from '../src/types';
-import { syncStudyCollection } from '../src/utils/cloudStudySync';
+import {
+  syncStudyCollection,
+  undoAppliedStudyConflict,
+  type StudySyncConflict,
+} from '../src/utils/cloudStudySync';
 
 class MemoryStorage {
   private readonly values = new Map<string, string>();
@@ -65,6 +69,44 @@ function makeTip(overrides: Partial<StudyTip> = {}): StudyTip {
     ...overrides,
   };
 }
+
+test('undoing a newer account update restores local content as a newer local revision', () => {
+  const localTip = makeTip({ content: 'My local draft.', updatedAt: '2026-01-02T00:00:00.000Z' });
+  const accountTip = makeTip({ content: 'New account version.', updatedAt: '2026-01-03T00:00:00.000Z' });
+  const conflict: StudySyncConflict = {
+    id: localTip.id,
+    collection: 'study_tips',
+    local: localTip,
+    account: accountTip,
+    localUpdatedAt: localTip.updatedAt ?? localTip.createdAt,
+    accountUpdatedAt: accountTip.updatedAt ?? accountTip.createdAt,
+    newerSource: 'account',
+  };
+
+  const undoneTip = undoAppliedStudyConflict(conflict, accountTip);
+
+  assert.equal(undoneTip.content, localTip.content);
+  assert.ok(Date.parse(undoneTip.updatedAt ?? '') > Date.parse(conflict.accountUpdatedAt));
+});
+
+test('does not undo an account update over a study item edited afterward', () => {
+  const localTip = makeTip({ content: 'My local draft.', updatedAt: '2026-01-02T00:00:00.000Z' });
+  const accountTip = makeTip({ content: 'New account version.', updatedAt: '2026-01-03T00:00:00.000Z' });
+  const conflict: StudySyncConflict = {
+    id: localTip.id,
+    collection: 'study_tips',
+    local: localTip,
+    account: accountTip,
+    localUpdatedAt: localTip.updatedAt ?? localTip.createdAt,
+    accountUpdatedAt: accountTip.updatedAt ?? accountTip.createdAt,
+    newerSource: 'account',
+  };
+
+  assert.throws(
+    () => undoAppliedStudyConflict(conflict, makeTip({ content: 'Edited after sync.' })),
+    /changed again/,
+  );
+});
 
 test('does not upsert a cloud row that already matches the local item', async () => {
   storage.clear();

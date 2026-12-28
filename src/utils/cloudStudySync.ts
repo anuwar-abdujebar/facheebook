@@ -100,6 +100,45 @@ function preserveLocalAttachmentData(cloudItem: SyncItem, localItem: SyncItem | 
   };
 }
 
+export function undoAppliedStudyConflict(
+  conflict: StudySyncConflict,
+  currentItem: ReadingMaterial,
+): ReadingMaterial;
+export function undoAppliedStudyConflict(
+  conflict: StudySyncConflict,
+  currentItem: StudyTip,
+): StudyTip;
+export function undoAppliedStudyConflict(
+  conflict: StudySyncConflict,
+  currentItem: SyncItem,
+): SyncItem {
+  if (conflict.newerSource !== 'account') {
+    throw new Error('Only newer account changes can be undone from this update.');
+  }
+  if (currentItem.id !== conflict.id) {
+    throw new Error('This sync update does not match the selected study item.');
+  }
+
+  const appliedVersion = preserveLocalAttachmentData(conflict.account, conflict.local);
+  if (JSON.stringify(canonicalize(currentItem)) !== JSON.stringify(canonicalize(appliedVersion))) {
+    throw new Error('This study item changed again, so the sync update can no longer be undone safely.');
+  }
+
+  const previousVersion = preserveLocalAttachmentData(conflict.local, conflict.local);
+  if (('photos' in currentItem) !== ('photos' in previousVersion)) {
+    throw new Error('The previous study-item version is incompatible, so this update cannot be undone safely.');
+  }
+  const accountTimestamp = Date.parse(conflict.accountUpdatedAt);
+  const localTimestamp = Date.parse(conflict.localUpdatedAt);
+  const undoTimestamp = Math.max(
+    Date.now(),
+    Number.isFinite(accountTimestamp) ? accountTimestamp : 0,
+    Number.isFinite(localTimestamp) ? localTimestamp : 0,
+  ) + 1;
+
+  return { ...previousVersion, updatedAt: new Date(undoTimestamp).toISOString() };
+}
+
 export async function syncStudyCollection<T extends SyncItem>(
   client: SupabaseClient,
   userId: string,
