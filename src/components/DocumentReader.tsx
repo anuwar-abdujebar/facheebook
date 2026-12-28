@@ -436,7 +436,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file, onRequestS
   }, [isFullscreen, isFullscreenControlsOpen]);
 
   const readerClass = `${isFullscreen
-    ? 'fb-reader-fullscreen fixed inset-0 z-[70] flex h-[100dvh] flex-col bg-slate-100 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:p-4'
+    ? 'fb-reader-fullscreen fixed inset-0 z-[70] flex h-[100dvh] flex-col bg-slate-100 p-2 pt-[max(0.5rem,var(--fb-safe-top))] sm:p-4'
     : 'flex h-[72vh] min-h-[24rem] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-100'}${pptx ? ' fb-document-reader--presentation' : ''}`;
 
   const goToPage = (nextPage: number) => {
