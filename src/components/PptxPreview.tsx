@@ -7,22 +7,32 @@ import type { FileAttachment } from '../types';
 
 interface PptxPreviewProps {
   file: FileAttachment;
+  slideCount: number;
+  slideNumber: number;
+  onSlideCountChange: (count: number) => void;
+  onSlideNumberChange: (slide: number) => void;
+  hideNavigation?: boolean;
 }
 
-export function PptxPreview({ file }: PptxPreviewProps) {
+export function PptxPreview({
+  file,
+  slideCount,
+  slideNumber,
+  onSlideCountChange,
+  onSlideNumberChange,
+  hideNavigation = false,
+}: PptxPreviewProps) {
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [loadError, setLoadError] = useState('');
   const [isLoading, setIsLoading] = useState(true);
-  const [slideCount, setSlideCount] = useState(0);
-  const [slideNumber, setSlideNumber] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setBytes(null);
     setLoadError('');
     setIsLoading(true);
-    setSlideCount(0);
-    setSlideNumber(0);
+    onSlideCountChange(0);
+    onSlideNumberChange(0);
 
     const load = async () => {
       try {
@@ -40,24 +50,24 @@ export function PptxPreview({ file }: PptxPreviewProps) {
     void load();
 
     return () => { cancelled = true; };
-  }, [file]);
+  }, [file, onSlideCountChange, onSlideNumberChange]);
 
   const handleLoad = (info: PresentationInfo) => {
     if (!info.slideCount) {
       setLoadError('This presentation does not contain any slides that can be previewed.');
       return;
     }
-    setSlideCount(info.slideCount);
-    setSlideNumber(0);
+    onSlideCountChange(info.slideCount);
+    onSlideNumberChange(0);
   };
 
   return (
-    <div className="flex min-h-full flex-col">
-      {slideCount > 0 && (
+    <div className="fb-pptx-preview flex min-h-full flex-col">
+      {slideCount > 0 && !hideNavigation && (
         <div className="mb-3 flex shrink-0 items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
           <button
             type="button"
-            onClick={() => setSlideNumber((slide) => Math.max(0, slide - 1))}
+            onClick={() => onSlideNumberChange(Math.max(0, slideNumber - 1))}
             disabled={slideNumber <= 0}
             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
             aria-label="Previous slide"
@@ -69,7 +79,7 @@ export function PptxPreview({ file }: PptxPreviewProps) {
           </span>
           <button
             type="button"
-            onClick={() => setSlideNumber((slide) => Math.min(slideCount - 1, slide + 1))}
+            onClick={() => onSlideNumberChange(Math.min(slideCount - 1, slideNumber + 1))}
             disabled={slideNumber >= slideCount - 1}
             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
             aria-label="Next slide"
@@ -79,7 +89,7 @@ export function PptxPreview({ file }: PptxPreviewProps) {
         </div>
       )}
 
-      <div className="fb-preview-paper flex min-h-[16rem] flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 p-2 shadow-sm sm:p-4">
+      <div className="fb-pptx-preview__slide fb-preview-paper flex min-h-[16rem] flex-1 items-center justify-center overflow-hidden rounded-xl border border-slate-200 p-2 shadow-sm sm:p-4">
         {(isLoading || (bytes && !slideCount && !loadError)) && (
           <div role="status" className="flex items-center text-sm font-semibold text-slate-600">
             <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-emerald-700" />
@@ -115,7 +125,7 @@ export function PptxPreview({ file }: PptxPreviewProps) {
           />
         )}
       </div>
-      <p className="mt-2 shrink-0 text-center text-[11px] text-slate-500">
+      <p className="fb-pptx-preview__note mt-2 shrink-0 text-center text-[11px] text-slate-500">
         Animations and slide transitions are not shown in this preview.
       </p>
     </div>

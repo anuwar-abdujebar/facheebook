@@ -45,7 +45,7 @@ import {
   Search, Filter, Plus, BookOpen, Layers, Lightbulb, X, Target, Library,
   Sparkles, CheckCircle2, Image, Video, FileText, Link2, 
   Flame, Clock, ArrowUpDown, BellRing, Bell, AlertTriangle, House,
-  Heart, Youtube, Facebook, ExternalLink, Route, Trophy, Zap, ZapIcon, Timer, CalendarDays, Award,
+  Route, Trophy, Zap, ZapIcon, Timer, CalendarDays, Award,
   UsersRound, MoreHorizontal, Info,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -1580,7 +1580,7 @@ export default function App() {
       </a>
       
       {/* Top Navigation */}
-      <Navbar
+      {!selectedMaterialDetail && <Navbar
         isNavigationHidden={areNavigationBarsHidden}
         onRevealNavigation={() => {
           setAreNavigationBarsHidden(false);
@@ -1625,15 +1625,22 @@ export default function App() {
           handleUpdateProgress(id, currentMat ? currentMat.pagesRead : 0, newStatus);
         }}
         onSimulateInactivity={handleSimulateInactivity}
-      />
+      />}
 
       {/* Main Container */}
-      <main id="main-content" tabIndex={-1} className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 fb-main">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={selectedMaterialDetail
+          ? 'fb-detail-main flex-1 w-full'
+          : 'flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 fb-main'}
+      >
         
         {/* VIEW 1: Reading Material Detail Reader View */}
         {selectedMaterialDetail ? (
           <Suspense fallback={loadingFallback}>
             <MaterialDetailView
+              key={selectedMaterialDetail.id}
               material={selectedMaterialDetail}
               onBack={() => setSelectedMaterialDetail(null)}
               onEdit={(m) => {
@@ -1645,6 +1652,7 @@ export default function App() {
                 setMaterialToShare(m);
                 setIsShareModalOpen(true);
               }}
+              onStartStudy={handleStartTimerForMaterial}
               onUpdateMaterial={(updated) => {
                 const previous = materials.find((item) => item.id === updated.id);
                 const progressChanged = Boolean(previous && (
@@ -2051,8 +2059,8 @@ export default function App() {
           </Suspense>
         ) : (
           /* Personal reading materials directory */
-          <div className="space-y-6">
-            <section className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="fb-library-view space-y-6">
+            <section className="fb-library-hero flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wider text-amber-800">Library</p>
                 <h1 className="mt-1 text-2xl font-black text-slate-900">Study materials</h1>
@@ -2064,7 +2072,7 @@ export default function App() {
             </section>
 
             {/* Filter & Search Bar */}
-            <section aria-label="Search and filter study materials" className="space-y-3 rounded-3xl border border-slate-200/90 bg-white p-3 shadow-xs sm:p-4">
+            <section aria-label="Search and filter study materials" className="fb-library-controls space-y-3 rounded-3xl border border-slate-200/90 bg-white p-3 shadow-xs sm:p-4">
               <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <div className="relative min-w-0">
                   <label htmlFor="material-search" className="sr-only">Search library</label>
@@ -2095,8 +2103,11 @@ export default function App() {
                 </button>
               </div>
 
-              {isFiltersExpanded && (
-                <div id="library-filters" className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+              <div
+                id="library-filters"
+                hidden={!isFiltersExpanded}
+                className="fb-library-filter-panel space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4"
+              >
                   <div className="grid gap-3 sm:max-w-3xl sm:grid-cols-2">
                     <div className="fb-material-filter-field min-w-0">
                       <label id="material-subject-label">Subject</label>
@@ -2203,14 +2214,15 @@ export default function App() {
                       </div>
                     </div>
                   </details>
-                </div>
-              )}
+              </div>
             </section>
 
             {/* Results count and one-tap reset keep filter state understandable. */}
             <div className="fb-results-row">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span><strong>{filteredMaterials.length}</strong> of <strong>{materials.length}</strong> materials <span>shown</span></span>
+                <span role="status" aria-live="polite" aria-atomic="true">
+                  <strong>{filteredMaterials.length}</strong> of <strong>{materials.length}</strong> materials shown
+                </span>
                 <div className="fb-results-sort">
                   <span id="material-sort-label">Sort by</span>
                   <FilterDropdown<MaterialSort>
@@ -2232,7 +2244,7 @@ export default function App() {
 
             {/* Materials Grid */}
             {filteredMaterials.length > 0 ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
+              <div className="fb-library-grid grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
                 {filteredMaterials.map((material) => {
                   const isInactive = inactiveIdSet.has(material.id);
                   const alertItem = inactivityAlerts.find((a) => a.material.id === material.id);
@@ -2263,7 +2275,7 @@ export default function App() {
                 })}
               </div>
             ) : (
-              <div className="bg-white rounded-3xl p-12 border border-slate-200 text-center space-y-3">
+              <div className="fb-library-empty bg-white rounded-3xl p-12 border border-slate-200 text-center space-y-3">
                 <BookOpen className="w-12 h-12 text-slate-300 mx-auto" />
                 <h3 className="font-extrabold text-base text-slate-800">
                   {filterInactiveOnly ? 'No inactive materials needing review under this filter' : 'No reading materials found'}
@@ -2295,16 +2307,15 @@ export default function App() {
       </main>
 
       {/* Persistent mobile navigation: core destinations stay reachable on every screen. */}
-      {!selectedMaterialDetail && (
         <nav
           ref={mobileDockRef}
-          className={`fb-mobile-dock transition-all duration-200 motion-reduce:transition-none ${isMobileDockVisible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`}
+          className={`fb-mobile-dock transition-all duration-200 motion-reduce:transition-none ${selectedMaterialDetail || isMobileDockVisible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-full opacity-0'}`}
           aria-label="Main navigation"
         >
-          <button type="button" onClick={() => handleMobileTabClick('home')} className={currentTab === 'home' ? 'is-active' : ''} aria-current={currentTab === 'home' ? 'page' : undefined}>
+          <button type="button" onClick={() => handleMobileTabClick('home')} className={!selectedMaterialDetail && currentTab === 'home' ? 'is-active' : ''} aria-current={!selectedMaterialDetail && currentTab === 'home' ? 'page' : undefined}>
             <House size={19} /><span>Home</span>
           </button>
-          <button type="button" onClick={() => handleMobileTabClick('materials')} className={currentTab === 'materials' ? 'is-active' : ''} aria-current={currentTab === 'materials' ? 'page' : undefined}>
+          <button type="button" onClick={() => handleMobileTabClick('materials')} className={selectedMaterialDetail || currentTab === 'materials' ? 'is-active' : ''} aria-current={selectedMaterialDetail || currentTab === 'materials' ? 'page' : undefined}>
             <BookOpen size={19} /><span>Library</span>
           </button>
           <button
@@ -2315,13 +2326,13 @@ export default function App() {
           >
             <Plus size={21} /><span>Add</span>
           </button>
-          <button type="button" onClick={() => handleMobileTabClick('roadmap')} className={currentTab === 'roadmap' ? 'is-active' : ''} aria-current={currentTab === 'roadmap' ? 'page' : undefined}>
+          <button type="button" onClick={() => handleMobileTabClick('roadmap')} className={!selectedMaterialDetail && currentTab === 'roadmap' ? 'is-active' : ''} aria-current={!selectedMaterialDetail && currentTab === 'roadmap' ? 'page' : undefined}>
             <Route size={19} /><span>Progress</span>
           </button>
           <button
             type="button"
             onClick={() => setIsMobileMoreOpen((open) => !open)}
-            className={isMobileMoreOpen || ['today', 'tips', 'community', 'flashcards', 'about'].includes(currentTab) ? 'is-active' : ''}
+            className={isMobileMoreOpen || (!selectedMaterialDetail && ['today', 'tips', 'community', 'flashcards', 'about'].includes(currentTab)) ? 'is-active' : ''}
             aria-expanded={isMobileMoreOpen}
             aria-controls="fb-mobile-more-menu"
           >
@@ -2347,7 +2358,6 @@ export default function App() {
             </div>
           )}
         </nav>
-      )}
 
       {/* Modal 1: Add / Edit Reading Material Modal */}
       {isAddModalOpen && (
@@ -2478,69 +2488,6 @@ export default function App() {
           />
         </Suspense>
       )}
-
-      {/* Footer */}
-      <footer className="w-full bg-white border-t border-slate-200 py-8 text-xs text-slate-500 mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-4">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-4 pb-4 border-b border-slate-100">
-            <div className="text-center md:text-left">
-              <p className="font-extrabold text-slate-800 text-sm flex flex-col items-center gap-1 md:flex-row md:justify-start md:gap-1.5">
-                <span className="whitespace-nowrap">FacheeBook</span>
-                <span className="hidden text-slate-300 md:inline">•</span>
-                <span className="fb-footer-credit text-rose-700 font-bold flex flex-wrap items-center justify-center gap-1 md:justify-start">
-                  <Heart className="w-3.5 h-3.5 fill-rose-500 text-rose-500" />
-                  Made with care by Waaree Jabboo Bakar
-                </span>
-              </p>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Supporting documents of any format, photos, video links, short videos, flashcards, and study tips sharing.
-              </p>
-            </div>
-
-            {/* Social Links in Footer */}
-            <div className="flex items-center gap-3 flex-wrap justify-center">
-              <a
-                href="https://www.youtube.com/@Waareetube"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="fb-footer-youtube flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold text-xs border border-red-200 transition-colors"
-              >
-                <Youtube className="w-4 h-4 text-red-600" />
-                <span>Waaree Tube💥</span>
-                <ExternalLink className="w-3 h-3 opacity-70" />
-              </a>
-
-              <a
-                href="https://www.facebook.com/Waareetube"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#1877F2] font-bold text-xs border border-blue-200 transition-colors"
-              >
-                <Facebook className="w-4 h-4 text-[#1877F2]" />
-                <span>Waaree J Bakar</span>
-                <ExternalLink className="w-3 h-3 opacity-70" />
-              </a>
-
-              <button
-                onClick={() => {
-                  setSelectedMaterialDetail(null);
-                  setCurrentTab('about');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors cursor-pointer"
-              >
-                <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-100" />
-                <span>About Section</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 gap-2">
-            <p>© {new Date().getFullYear()} FacheeBook. Dedicated to academic excellence and peer collaboration.</p>
-            <p className="font-medium text-slate-500">Facebook: Waaree J Bakar • YouTube: Waaree Tube💥</p>
-          </div>
-        </div>
-      </footer>
 
       {/* Badge unlock toast */}
       {showBadgeToast && newBadges.length > 0 && (
