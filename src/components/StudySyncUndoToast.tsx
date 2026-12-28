@@ -3,6 +3,7 @@ import { Undo2, X } from 'lucide-react';
 interface StudySyncUndoToastProps {
   conflictCount: number;
   error: string;
+  inline?: boolean;
   onDismiss: () => void;
   onUndo: () => void;
 }
@@ -10,11 +11,12 @@ interface StudySyncUndoToastProps {
 export function StudySyncUndoToast({
   conflictCount,
   error,
+  inline = false,
   onDismiss,
   onUndo,
 }: StudySyncUndoToastProps) {
   return (
-    <aside className="fb-sync-undo-toast" role="status" aria-live="polite" aria-atomic="true">
+    <aside className={inline ? undefined : 'fb-sync-undo-toast'} role="status" aria-live="polite" aria-atomic="true">
       <div className="flex items-center gap-3 rounded-2xl border border-emerald-300/25 bg-[#111619]/95 p-3 text-stone-100 shadow-2xl shadow-black/40 backdrop-blur-xl">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold">Newer changes applied</p>

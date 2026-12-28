@@ -20,6 +20,7 @@ interface ShareModalProps {
   cloudSyncError: string;
   isRetryingSync: boolean;
   onRetryCloudSync: () => void;
+  syncUndoToast?: React.ReactNode;
   legacyImportAvailable: boolean;
   isImportingLegacyData: boolean;
   onImportLegacyData: () => void;
@@ -38,6 +39,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   cloudSyncError,
   isRetryingSync,
   onRetryCloudSync,
+  syncUndoToast,
   legacyImportAvailable,
   isImportingLegacyData,
   onImportLegacyData,
@@ -293,6 +295,8 @@ Shared from FacheeBook Study Space`;
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {syncUndoToast}
 
         {!materialToShare && (
           <section aria-label="Storage and sync status" className="space-y-3">

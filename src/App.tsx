@@ -111,6 +111,7 @@ interface StudySyncUndoNotice {
   id: number;
   userId: string;
   conflicts: StudySyncConflict[];
+  error?: string;
 }
 
 function collectAccountConflicts(noticeConflicts: StudySyncConflict[]) {
@@ -150,8 +151,9 @@ export default function App() {
   const [cloudSyncError, setCloudSyncError] = useState('');
   const [isRetryingSync, setIsRetryingSync] = useState(false);
   const [syncRequest, setSyncRequest] = useState(0);
-  const [syncUndoNotice, setSyncUndoNotice] = useState<StudySyncUndoNotice | null>(null);
-  const [syncUndoError, setSyncUndoError] = useState('');
+  const [syncUndoNotices, setSyncUndoNotices] = useState<StudySyncUndoNotice[]>([]);
+  const syncUndoUserId = session?.user?.id;
+  const syncUndoNotice = syncUndoNotices.find((notice) => notice.userId === syncUndoUserId);
   const syncUndoNoticeIdRef = useRef(0);
   
   // Gamification State
@@ -539,37 +541,34 @@ export default function App() {
   const showSyncUndoNotice = useCallback((conflicts: StudySyncConflict[], userId: string) => {
     const accountConflicts = conflicts.filter((conflict) => conflict.newerSource === 'account');
     if (accountConflicts.length === 0) return;
-    setSyncUndoError('');
-    setSyncUndoNotice({
+    const notice = {
       id: ++syncUndoNoticeIdRef.current,
       userId,
       conflicts: accountConflicts,
-    });
+    };
+    setSyncUndoNotices((current) => [...current, notice]);
   }, []);
 
+  const dismissSyncUndoNotice = useCallback((id: number) => {
+    setSyncUndoNotices((current) => current.filter((notice) => notice.id !== id));
+  }, []);
+
+  const syncUndoNoticeId = syncUndoNotice?.id;
   useEffect(() => {
-    if (!syncUndoNotice || !dataLoaded) return;
-    const noticeId = syncUndoNotice.id;
-    const timeout = window.setTimeout(() => {
-      setSyncUndoNotice((current) => current?.id === noticeId ? null : current);
-      setSyncUndoError('');
-    }, 10_000);
+    if (syncUndoNoticeId === undefined || !dataLoaded) return;
+    // Start each notice's window when it reaches the front of the queue.
+    const timeout = window.setTimeout(() => dismissSyncUndoNotice(syncUndoNoticeId), 10_000);
     return () => window.clearTimeout(timeout);
-  }, [dataLoaded, syncUndoNotice?.id]);
+  }, [dataLoaded, dismissSyncUndoNotice, syncUndoNoticeId]);
 
   useEffect(() => {
-    if (syncUndoNotice && syncUndoNotice.userId !== session?.user?.id) {
-      setSyncUndoNotice(null);
-      setSyncUndoError('');
+    if (syncUndoNotices.some((notice) => notice.userId !== syncUndoUserId)) {
+      setSyncUndoNotices((current) => current.filter((notice) => notice.userId === syncUndoUserId));
     }
-  }, [session?.user?.id, syncUndoNotice?.userId]);
+  }, [syncUndoNotices, syncUndoUserId]);
 
   const handleUndoSyncChanges = () => {
     if (!syncUndoNotice) return;
-    if (syncUndoNotice.userId !== session?.user?.id) {
-      setSyncUndoError('Your account changed, so these updates can no longer be undone.');
-      return;
-    }
 
     try {
       const materialConflicts = new Map(
@@ -604,11 +603,13 @@ export default function App() {
 
       if (restoredMaterials) setMaterials(restoredMaterials);
       if (restoredTips) setTips(restoredTips);
-      setSyncUndoNotice(null);
-      setSyncUndoError('');
+      dismissSyncUndoNotice(syncUndoNotice.id);
     } catch (error) {
       console.error('Could not undo applied account changes', error);
-      setSyncUndoError(error instanceof Error ? error.message : 'These updates could not be safely undone.');
+      const message = error instanceof Error ? error.message : 'These updates could not be safely undone.';
+      setSyncUndoNotices((current) => current.map((notice) =>
+        notice.id === syncUndoNotice.id ? { ...notice, error: message } : notice,
+      ));
     }
   };
 
@@ -1528,6 +1529,16 @@ export default function App() {
     setIsShareModalOpen(true);
   };
 
+  const syncUndoToast = syncUndoNotice && (
+    <StudySyncUndoToast
+      conflictCount={syncUndoNotice.conflicts.length}
+      error={syncUndoNotice.error ?? ''}
+      inline={isShareModalOpen}
+      onDismiss={() => dismissSyncUndoNotice(syncUndoNotice.id)}
+      onUndo={handleUndoSyncChanges}
+    />
+  );
+
   if (!dataLoaded) {
     return (
       <>
@@ -2430,6 +2441,7 @@ export default function App() {
             cloudSyncError={cloudSyncError}
             isRetryingSync={isRetryingSync}
             onRetryCloudSync={() => void handleRetryCloudSync()}
+            syncUndoToast={syncUndoToast}
             legacyImportAvailable={Boolean(session?.user && !isLocalDemoUser && legacyDataAvailable && !legacyImportUsed)}
             isImportingLegacyData={isImportingLegacyData}
             onImportLegacyData={() => void handleImportLegacyDeviceData()}
@@ -2562,17 +2574,7 @@ export default function App() {
         </div>
       )}
 
-      {syncUndoNotice && (
-        <StudySyncUndoToast
-          conflictCount={syncUndoNotice.conflicts.length}
-          error={syncUndoError}
-          onDismiss={() => {
-            setSyncUndoNotice(null);
-            setSyncUndoError('');
-          }}
-          onUndo={handleUndoSyncChanges}
-        />
-      )}
+      {!isShareModalOpen && syncUndoToast}
 
     </div>
   );
