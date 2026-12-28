@@ -2252,13 +2252,13 @@ export default function App() {
           <button
             type="button"
             onClick={() => setIsMobileMoreOpen((open) => !open)}
-            className={!selectedMaterialDetail && (isMobileMoreOpen || ['today', 'tips', 'community', 'flashcards', 'about'].includes(currentTab)) ? 'is-active' : ''}
-            aria-expanded={isMobileMoreOpen && !selectedMaterialDetail}
+            className={isMobileMoreOpen || (!selectedMaterialDetail && ['today', 'tips', 'community', 'flashcards', 'about'].includes(currentTab)) ? 'is-active' : ''}
+            aria-expanded={isMobileMoreOpen}
             aria-controls="fb-mobile-more-menu"
           >
             <MoreHorizontal size={19} /><span>More</span>
           </button>
-          {isMobileMoreOpen && !selectedMaterialDetail && (
+          {isMobileMoreOpen && (
             <div id="fb-mobile-more-menu" className="fb-mobile-more-menu" role="group" aria-label="More destinations">
               <button type="button" onClick={() => handleMobileTabClick('today')} aria-current={currentTab === 'today' ? 'page' : undefined}>
                 <Target size={18} /><span>Today</span>

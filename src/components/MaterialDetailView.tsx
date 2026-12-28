@@ -10,6 +10,7 @@ import { formatBytes, getEmbedVideoUrl } from '../utils/storage';
 import { isPdfDocument } from '../utils/pdfHelper';
 import { getAttachmentFormat, isTextAttachment } from '../utils/documentFiles';
 import { getApiUrl } from '../utils/api';
+import { buildStudySummaryRequestFields } from '../utils/studySummary';
 import confetti from 'canvas-confetti';
 import { DeleteMaterialDialog } from './DeleteMaterialDialog';
 import { FilterDropdown } from './FilterDropdown';
@@ -37,6 +38,14 @@ interface MaterialSummary {
   summary: string;
   keyTakeaways: string[];
   source: 'ai' | 'fallback';
+  hasDocumentText: boolean;
+  includesDocumentText: boolean;
+  truncated: boolean;
+}
+
+interface SummaryRequest {
+  file: FileAttachment;
+  fields: ReturnType<typeof buildStudySummaryRequestFields>;
 }
 
 export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
@@ -94,12 +103,25 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [summaryError, setSummaryError] = useState('');
   const [materialSummary, setMaterialSummary] = useState<MaterialSummary | null>(null);
-  const [summaryDocumentName, setSummaryDocumentName] = useState('');
+  const [summaryRequest, setSummaryRequest] = useState<SummaryRequest | null>(null);
   const overflowMenuRef = useRef<HTMLDivElement>(null);
   const documentReaderRef = useRef<HTMLDivElement>(null);
   const photoDialogRef = useRef<HTMLDialogElement>(null);
   const summaryDialogRef = useRef<HTMLDialogElement>(null);
   const summaryTouchStartYRef = useRef<number | null>(null);
+  const summaryRequestIdRef = useRef(0);
+  const summaryAbortControllerRef = useRef<AbortController | null>(null);
+
+  const invalidateSummaryRequest = () => {
+    summaryRequestIdRef.current += 1;
+    summaryAbortControllerRef.current?.abort();
+    summaryAbortControllerRef.current = null;
+  };
+
+  useEffect(() => {
+    setQuizIndex((index) => Math.min(index, Math.max(0, material.keyTakeaways.length - 1)));
+    setIsFlipped(false);
+  }, [material.id, material.keyTakeaways.length]);
 
   useEffect(() => {
     if (!isOverflowMenuOpen && !isSummaryOpen && !selectedPhoto) return;
@@ -144,6 +166,8 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
     if (isSummaryOpen && dialog && !dialog.open) dialog.showModal();
     if (!isSummaryOpen && dialog?.open) dialog.close();
   }, [isSummaryOpen]);
+
+  useEffect(() => () => invalidateSummaryRequest(), []);
 
   // Toggle mastered takeaway
   const toggleMastered = (idx: number) => {
@@ -220,22 +244,40 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
     setTimeout(() => documentReaderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   };
 
-  const handleAISummary = async (file: FileAttachment) => {
+  const handleAISummary = (file: FileAttachment) => {
+    invalidateSummaryRequest();
     setSummaryError('');
     setMaterialSummary(null);
-    setSummaryDocumentName(file.name);
+    setSummaryRequest({
+      file,
+      fields: buildStudySummaryRequestFields({
+        title: material.title,
+        subject: material.subject,
+        description: material.description,
+        notes: material.notesMarkdown,
+        fileName: file.name,
+        fileText: file.textContent,
+      }),
+    });
     setIsSummaryOpen(true);
+    setIsSummarizing(false);
+  };
+
+  const handleGenerateSummary = async () => {
+    if (!summaryRequest || !isSummaryOpen) return;
+    invalidateSummaryRequest();
+    const requestId = summaryRequestIdRef.current;
+    const controller = new AbortController();
+    summaryAbortControllerRef.current = controller;
+    setSummaryError('');
+    setMaterialSummary(null);
     setIsSummarizing(true);
     try {
       const response = await fetch(getApiUrl('/api/study-summary'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: material.title,
-          subject: material.subject,
-          description: [material.description, `Attached file: ${file.name}`].filter(Boolean).join('\n\n'),
-          notes: [material.notesMarkdown, file.textContent].filter(Boolean).join('\n\n'),
-        }),
+        body: JSON.stringify(summaryRequest.fields),
+        signal: controller.signal,
       });
       if (!response.ok) throw new Error(`Study summary request failed (${response.status}).`);
       const data: unknown = await response.json();
@@ -250,16 +292,41 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
       ) {
         throw new Error('The study summary response was invalid.');
       }
+      if (summaryRequestIdRef.current !== requestId) return;
       setMaterialSummary({
         summary: data.summary,
         keyTakeaways: data.keyTakeaways,
         source: 'source' in data && data.source === 'fallback' ? 'fallback' : 'ai',
+        hasDocumentText: summaryRequest.fields.hasDocumentText,
+        includesDocumentText: summaryRequest.fields.includesDocumentText,
+        truncated: summaryRequest.fields.truncated,
       });
     } catch (error) {
-      setSummaryError(error instanceof Error ? error.message : 'The study summary could not be generated.');
+      if (summaryRequestIdRef.current === requestId) {
+        setSummaryError(error instanceof Error ? error.message : 'The study summary could not be generated.');
+      }
     } finally {
-      setIsSummarizing(false);
+      if (summaryRequestIdRef.current === requestId) {
+        summaryAbortControllerRef.current = null;
+        setIsSummarizing(false);
+      }
     }
+  };
+
+  const closeSummaryDialog = () => {
+    if (summaryDialogRef.current?.open) {
+      summaryDialogRef.current.close();
+      return;
+    }
+    invalidateSummaryRequest();
+    setIsSummaryOpen(false);
+    setIsSummarizing(false);
+  };
+
+  const handleSummaryDialogClose = () => {
+    invalidateSummaryRequest();
+    setIsSummaryOpen(false);
+    setIsSummarizing(false);
   };
 
   const percent = material.totalPages > 0 
@@ -271,6 +338,7 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
     + (material.notesMarkdown ? 1 : 0);
   const linkCount = material.videoLinks.length + material.shortVideos.length;
   const offlineFilesCount = material.documents.filter((file) => file.dataUrl || file.textContent).length;
+  const currentQuizIndex = Math.min(quizIndex, Math.max(0, material.keyTakeaways.length - 1));
   const handleSummaryTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
     summaryTouchStartYRef.current = event.touches[0]?.clientY ?? null;
   };
@@ -954,17 +1022,17 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                   className="w-full min-h-[220px] p-8 rounded-3xl border-2 border-indigo-200 bg-gradient-to-br from-[#111619] to-[#1B242A] shadow-sm flex flex-col justify-between items-center text-center cursor-pointer transition-all hover:border-indigo-400 group"
                 >
                   <span className="text-[11px] font-black tracking-wider uppercase text-indigo-500">
-                    {isFlipped ? 'Answer & Core Takeaway' : `Recall Question #${quizIndex + 1}`}
+                    {isFlipped ? 'Answer & Core Takeaway' : `Recall Question #${currentQuizIndex + 1}`}
                   </span>
 
                   <div className="my-auto py-4">
                     {isFlipped ? (
                       <p className="text-base sm:text-lg font-bold text-slate-900 leading-relaxed">
-                        {material.keyTakeaways[quizIndex]}
+                        {material.keyTakeaways[currentQuizIndex]}
                       </p>
                     ) : (
                       <p className="text-base sm:text-lg font-bold text-indigo-950 leading-relaxed">
-                        What is the core rule or takeaway regarding takeaway #{quizIndex + 1}?
+                        What is the core rule or takeaway regarding takeaway #{currentQuizIndex + 1}?
                       </p>
                     )}
                   </div>
@@ -977,9 +1045,9 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                 {/* Navigation Controls */}
                 <div className="flex items-center justify-between">
                   <button
-                    disabled={quizIndex === 0}
+                    disabled={currentQuizIndex === 0}
                     onClick={() => {
-                      setQuizIndex(quizIndex - 1);
+                      setQuizIndex(currentQuizIndex - 1);
                       setIsFlipped(false);
                     }}
                     className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-xs font-bold text-slate-700"
@@ -988,13 +1056,13 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                   </button>
 
                   <span className="text-xs font-mono font-bold text-slate-500">
-                    {quizIndex + 1} of {material.keyTakeaways.length}
+                    {currentQuizIndex + 1} of {material.keyTakeaways.length}
                   </span>
 
                   <button
-                    disabled={quizIndex >= material.keyTakeaways.length - 1}
+                    disabled={currentQuizIndex >= material.keyTakeaways.length - 1}
                     onClick={() => {
-                      setQuizIndex(quizIndex + 1);
+                      setQuizIndex(currentQuizIndex + 1);
                       setIsFlipped(false);
                     }}
                     className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-xs font-bold text-white shadow-xs"
@@ -1013,14 +1081,14 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
           ref={summaryDialogRef}
           className="fb-detail-summary-dialog"
           aria-labelledby="material-summary-title"
-          onClose={() => setIsSummaryOpen(false)}
+          onClose={handleSummaryDialogClose}
         >
           <div className="fb-detail-summary-header">
             <div>
               <span><Sparkles className="h-4 w-4" /> STUDY ASSISTANT</span>
               <h2 id="material-summary-title">AI Summary</h2>
             </div>
-            <button type="button" onClick={() => summaryDialogRef.current?.close()} aria-label="Close summary">
+            <button type="button" onClick={closeSummaryDialog} aria-label="Close summary">
               <X className="h-5 w-5" />
             </button>
           </div>
@@ -1033,10 +1101,55 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
             <span aria-hidden="true" />
           </div>
           <p className="fb-detail-summary-context">
-            {summaryDocumentName
-              ? `${summaryDocumentName} · Your place in the reader is saved`
-              : 'Uses this material’s saved details and notes, plus extracted text when available.'}
+            {summaryRequest
+              ? `${summaryRequest.file.name} · Your place in the reader is saved`
+              : 'Uses this material\'s saved details and notes, plus extracted text when available.'}
           </p>
+          {summaryRequest && !materialSummary && (
+            <section aria-label="Study summary data disclosure" className="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm text-stone-200">
+              <h3 className="font-bold text-amber-200">Before sending</h3>
+              <p className="mt-2 leading-6">
+                The material title, subject, saved description and notes, selected filename, and any saved text extracted
+                from this file (if it fits the service limits) will be sent to FacheeBook&apos;s study-summary service.
+                When AI is configured, that text may be processed by Google Gemini. The original attachment bytes are not sent.
+              </p>
+              {!summaryRequest.fields.hasDocumentText && (
+                <p className="mt-2 leading-6 text-amber-100">
+                  Text from this file is not available. The summary will use saved material details and notes only; this
+                  action cannot read the document bytes.
+                </p>
+              )}
+              {summaryRequest.fields.hasDocumentText && !summaryRequest.fields.includesDocumentText && (
+                <p className="mt-2 leading-6 text-amber-100">
+                  Text from this file is available but will not fit alongside the saved notes within the service limit.
+                  The summary will use saved material details and notes only.
+                </p>
+              )}
+              {summaryRequest.fields.truncated && (
+                <p className="mt-2 leading-6 text-amber-100">
+                  Some text exceeds the service limits, so only an excerpt will be sent for the summary.
+                </p>
+              )}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isSummarizing}
+                  onClick={() => void handleGenerateSummary()}
+                  className="min-h-10 rounded-xl bg-amber-300 px-4 py-2 text-sm font-bold text-stone-950 disabled:opacity-50"
+                >
+                  {isSummarizing ? 'Generating summary...' : 'Send text and generate summary'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSummarizing}
+                  onClick={closeSummaryDialog}
+                  className="min-h-10 rounded-xl border border-white/15 px-4 py-2 text-sm font-bold text-stone-200 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </section>
+          )}
           {isSummarizing && (
             <div role="status" className="fb-detail-summary-loading">
               <LoaderCircle className="h-5 w-5 animate-spin" /> Preparing your study summary…
@@ -1048,6 +1161,14 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
               <span className={`fb-detail-summary-source${materialSummary.source === 'fallback' ? ' is-fallback' : ''}`}>
                 {materialSummary.source === 'fallback' ? 'Offline sample' : 'AI generated'}
               </span>
+              <p className="text-sm text-stone-400">
+                {materialSummary.includesDocumentText
+                  ? 'This summary includes saved text from the selected file.'
+                  : materialSummary.hasDocumentText
+                    ? 'Saved text from the file did not fit within the service limit; this summary uses saved material details and notes.'
+                    : 'The document content was not available; this summary uses saved material details and notes.'}
+                {materialSummary.truncated ? ' Only an excerpt was sent due to service limits.' : ''}
+              </p>
               <p>{materialSummary.summary}</p>
               {materialSummary.keyTakeaways.length > 0 && (
                 <div>

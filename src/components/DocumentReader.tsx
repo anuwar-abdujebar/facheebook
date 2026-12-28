@@ -120,6 +120,8 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file, onRequestS
   const plainText = isTextAttachment(file) && !markdown;
   const hasReaderContentWidth = readerContentWidth > 0;
   const isDocxReflow = docxReflowOverride ?? (hasReaderContentWidth && readerContentWidth < 640);
+  const docxLayoutReady = !docx || hasReaderContentWidth;
+  const docxReflowForRender = docx && isDocxReflow;
   const setFullscreenControlsOpen = (open: boolean) => {
     fullscreenControlsOpenRef.current = open;
     setIsFullscreenControlsOpen(open);
@@ -136,7 +138,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file, onRequestS
     observer.observe(container);
     setAvailableWidth(container.clientWidth);
     return () => observer.disconnect();
-  }, []);
+  }, [pdf, file.id, Boolean(file.dataUrl)]);
 
   useEffect(() => {
     const container = pageContentRef.current;
@@ -184,7 +186,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file, onRequestS
       setIsLoading(false);
       return () => { cancelled = true; void pdfDocument?.destroy(); };
     }
-    if (docx && !hasReaderContentWidth) {
+    if (docx && !docxLayoutReady) {
       setIsLoading(true);
       return () => { cancelled = true; void pdfDocument?.destroy(); };
     }
@@ -232,16 +234,20 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file, onRequestS
           } else if (docx && docxBodyRef.current && docxStylesRef.current) {
             const { renderAsync } = await import('docx-preview');
             if (cancelled) return;
-            docxBodyRef.current.replaceChildren();
-            docxStylesRef.current.replaceChildren();
-            await renderAsync(bytes, docxBodyRef.current, docxStylesRef.current, {
+            const renderedBody = document.createElement('div');
+            const renderedStyles = document.createElement('div');
+            await renderAsync(bytes, renderedBody, renderedStyles, {
               inWrapper: false,
-              ignoreWidth: isDocxReflow,
-              ignoreHeight: isDocxReflow,
-              breakPages: !isDocxReflow,
+              ignoreWidth: docxReflowForRender,
+              ignoreHeight: docxReflowForRender,
+              breakPages: !docxReflowForRender,
               renderHeaders: true,
               renderFooters: true,
             });
+            if (!cancelled && docxBodyRef.current && docxStylesRef.current) {
+              docxBodyRef.current.replaceChildren(...renderedBody.childNodes);
+              docxStylesRef.current.replaceChildren(...renderedStyles.childNodes);
+            }
           }
         }
       } catch (error) {
@@ -265,7 +271,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file, onRequestS
       pdfJsRef.current = null;
       void document?.destroy();
     };
-  }, [docx, file, hasReaderContentWidth, image, isDocxReflow, markdown, pdf, plainText, pptx]);
+  }, [docx, docxLayoutReady, docxReflowForRender, file, image, markdown, pdf, plainText, pptx]);
 
   useEffect(() => {
     let cancelled = false;
@@ -360,6 +366,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file, onRequestS
     reader?.focus();
 
     const handleFullscreenKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         if (fullscreenControlsOpenRef.current) {
@@ -374,7 +381,11 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file, onRequestS
 
       const focusableElements = Array.from(reader.querySelectorAll<HTMLElement>(
         'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-      ));
+      )).filter((element) =>
+        element.getClientRects().length > 0
+        && getComputedStyle(element).visibility !== 'hidden'
+        && !element.closest('[hidden], [inert], [aria-hidden="true"]')
+      );
       const first = focusableElements[0];
       const last = focusableElements[focusableElements.length - 1];
       if (!first || !last) {
@@ -389,6 +400,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file, onRequestS
       }
     };
     const closeOnNativeBack = (event: Event) => {
+      if (document.querySelector('dialog[open]')) return;
       if (fullscreenControlsOpenRef.current) {
         setFullscreenControlsOpen(false);
         fullscreenControlsButtonRef.current?.focus();

@@ -3245,9 +3245,9 @@ html[data-theme="light"] .fb-profile-actions {
   box-shadow: 0 12px 30px rgba(0, 0, 0, .13);
 }
 
-.fb-detail-panel .text-slate-900,
-.fb-detail-panel .text-slate-800,
-.fb-detail-panel .text-slate-700 {
+.fb-detail-panel .text-slate-900:not(.fb-markdown-document *),
+.fb-detail-panel .text-slate-800:not(.fb-markdown-document *),
+.fb-detail-panel .text-slate-700:not(.fb-markdown-document *) {
   color: #e4e4e7 !important;
 }
 
