@@ -135,7 +135,7 @@ export function AppUpdateBanner() {
       role="status"
       aria-live="polite"
       className="fixed inset-x-3 z-[120] mx-auto max-w-xl overflow-hidden rounded-2xl border border-amber-300/30 bg-[#111619]/95 text-stone-100 shadow-2xl shadow-black/30 backdrop-blur-xl"
-      style={{ top: 'calc(env(safe-area-inset-top) + 0.75rem)' }}
+      style={{ top: 'calc(var(--fb-safe-top) + 0.75rem)' }}
     >
       <div className="h-1 bg-gradient-to-r from-rose-400 via-orange-300 to-amber-300" />
       <div className="flex items-start gap-3 p-3 sm:p-4">
