@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, Expand, FileText, ListTree, Minus, Plus, Search, Shrink } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Expand, FileText, ListTree, Minus, MoreVertical, Plus, Search, Shrink, Sparkles, X } from 'lucide-react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
@@ -14,6 +14,8 @@ const PptxPreview = lazy(() => import('./PptxPreview').then((module) => ({ defau
 
 interface DocumentReaderProps {
   file: FileAttachment;
+  onRequestSummary: () => void;
+  onClose: () => void;
 }
 
 const markdownSanitizeSchema = {
@@ -68,13 +70,16 @@ function isPptx(file: FileAttachment): boolean {
   return getAttachmentFormat(file) === 'pptx';
 }
 
-export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
+export const DocumentReader: React.FC<DocumentReaderProps> = ({ file, onRequestSummary, onClose }) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreenControlsOpen, setIsFullscreenControlsOpen] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [previewNotice, setPreviewNotice] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [pageCount, setPageCount] = useState(0);
   const [pageNumber, setPageNumber] = useState(1);
+  const [pptxSlideCount, setPptxSlideCount] = useState(0);
+  const [pptxSlideNumber, setPptxSlideNumber] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [pdfCanCopyText, setPdfCanCopyText] = useState<boolean | null>(null);
   const [textSelectionNotice, setTextSelectionNotice] = useState('');
@@ -83,6 +88,8 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
   const [showMarkdownOutline, setShowMarkdownOutline] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [availableWidth, setAvailableWidth] = useState(0);
+  const [readerContentWidth, setReaderContentWidth] = useState(0);
+  const [docxReflowOverride, setDocxReflowOverride] = useState<boolean | null>(null);
   const [renderError, setRenderError] = useState('');
   const pendingMarkdownHeadingIdRef = useRef<string | null>(null);
   const pdfDocumentRef = useRef<PDFDocumentProxy | null>(null);
@@ -94,6 +101,11 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
   const textLayerContainerRef = useRef<HTMLDivElement>(null);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const pageContentRef = useRef<HTMLDivElement>(null);
+  const readerSectionRef = useRef<HTMLElement>(null);
+  const fullscreenControlsRef = useRef<HTMLDivElement>(null);
+  const fullscreenControlsButtonRef = useRef<HTMLButtonElement>(null);
+  const fullscreenControlsOpenRef = useRef(false);
+  const focusBeforeFullscreenRef = useRef<HTMLElement | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const pendingScrollDirectionRef = useRef<number | null>(null);
   const docxBodyRef = useRef<HTMLDivElement>(null);
@@ -106,6 +118,18 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
   const pptx = isPptx(file);
   const image = isImage(file);
   const plainText = isTextAttachment(file) && !markdown;
+  const hasReaderContentWidth = readerContentWidth > 0;
+  const isDocxReflow = docxReflowOverride ?? (hasReaderContentWidth && readerContentWidth < 640);
+  const docxLayoutReady = !docx || hasReaderContentWidth;
+  const docxReflowForRender = docx && isDocxReflow;
+  const setFullscreenControlsOpen = (open: boolean) => {
+    fullscreenControlsOpenRef.current = open;
+    setIsFullscreenControlsOpen(open);
+  };
+  const exitFullscreen = () => {
+    setIsFullscreen(false);
+    setFullscreenControlsOpen(false);
+  };
 
   useEffect(() => {
     const container = canvasContainerRef.current;
@@ -114,7 +138,22 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
     observer.observe(container);
     setAvailableWidth(container.clientWidth);
     return () => observer.disconnect();
+  }, [pdf, file.id, Boolean(file.dataUrl)]);
+
+  useEffect(() => {
+    const container = pageContentRef.current;
+    if (!container) return;
+    const observer = new ResizeObserver(() => setReaderContentWidth(container.clientWidth));
+    observer.observe(container);
+    setReaderContentWidth(container.clientWidth);
+    return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    setDocxReflowOverride(null);
+    setPptxSlideCount(0);
+    setPptxSlideNumber(0);
+  }, [file.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,6 +184,10 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
     }
     if (pptx) {
       setIsLoading(false);
+      return () => { cancelled = true; void pdfDocument?.destroy(); };
+    }
+    if (docx && !docxLayoutReady) {
+      setIsLoading(true);
       return () => { cancelled = true; void pdfDocument?.destroy(); };
     }
 
@@ -191,14 +234,20 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
           } else if (docx && docxBodyRef.current && docxStylesRef.current) {
             const { renderAsync } = await import('docx-preview');
             if (cancelled) return;
-            docxBodyRef.current.replaceChildren();
-            docxStylesRef.current.replaceChildren();
-            await renderAsync(bytes, docxBodyRef.current, docxStylesRef.current, {
+            const renderedBody = document.createElement('div');
+            const renderedStyles = document.createElement('div');
+            await renderAsync(bytes, renderedBody, renderedStyles, {
               inWrapper: false,
-              breakPages: true,
+              ignoreWidth: docxReflowForRender,
+              ignoreHeight: docxReflowForRender,
+              breakPages: !docxReflowForRender,
               renderHeaders: true,
               renderFooters: true,
             });
+            if (!cancelled && docxBodyRef.current && docxStylesRef.current) {
+              docxBodyRef.current.replaceChildren(...renderedBody.childNodes);
+              docxStylesRef.current.replaceChildren(...renderedStyles.childNodes);
+            }
           }
         }
       } catch (error) {
@@ -222,7 +271,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
       pdfJsRef.current = null;
       void document?.destroy();
     };
-  }, [docx, file, image, markdown, pdf, plainText, pptx]);
+  }, [docx, docxLayoutReady, docxReflowForRender, file, image, markdown, pdf, plainText, pptx]);
 
   useEffect(() => {
     let cancelled = false;
@@ -311,16 +360,84 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
 
   useEffect(() => {
     if (!isFullscreen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsFullscreen(false);
+    const reader = readerSectionRef.current;
+    const activeElement = document.activeElement;
+    focusBeforeFullscreenRef.current = activeElement instanceof HTMLElement ? activeElement : null;
+    reader?.focus();
+
+    const handleFullscreenKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (fullscreenControlsOpenRef.current) {
+          setFullscreenControlsOpen(false);
+          fullscreenControlsButtonRef.current?.focus();
+        } else {
+          exitFullscreen();
+        }
+        return;
+      }
+      if (event.key !== 'Tab' || !reader) return;
+
+      const focusableElements = Array.from(reader.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )).filter((element) =>
+        element.getClientRects().length > 0
+        && getComputedStyle(element).visibility !== 'hidden'
+        && !element.closest('[hidden], [inert], [aria-hidden="true"]')
+      );
+      const first = focusableElements[0];
+      const last = focusableElements[focusableElements.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+        reader.focus();
+      } else if (event.shiftKey && (document.activeElement === first || document.activeElement === reader)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => document.removeEventListener('keydown', closeOnEscape);
+    const closeOnNativeBack = (event: Event) => {
+      if (document.querySelector('dialog[open]')) return;
+      if (fullscreenControlsOpenRef.current) {
+        setFullscreenControlsOpen(false);
+        fullscreenControlsButtonRef.current?.focus();
+      } else {
+        exitFullscreen();
+      }
+      event.preventDefault();
+    };
+    document.addEventListener('keydown', handleFullscreenKeyDown);
+    window.addEventListener('facheebook:android-back', closeOnNativeBack);
+    return () => {
+      document.removeEventListener('keydown', handleFullscreenKeyDown);
+      window.removeEventListener('facheebook:android-back', closeOnNativeBack);
+      const previousFocus = focusBeforeFullscreenRef.current;
+      focusBeforeFullscreenRef.current = null;
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
   }, [isFullscreen]);
 
-  const readerClass = isFullscreen
-    ? 'fixed inset-0 z-[70] flex h-[100dvh] flex-col bg-slate-100 p-2 pt-[max(0.5rem,var(--fb-safe-top))] sm:p-4'
-    : 'flex h-[72vh] min-h-[24rem] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-100';
+  useEffect(() => {
+    if (!isFullscreen || !isFullscreenControlsOpen) return;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node
+        && !fullscreenControlsRef.current?.contains(event.target)
+        && !fullscreenControlsButtonRef.current?.contains(event.target)
+      ) {
+        setFullscreenControlsOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsidePointer);
+    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer);
+  }, [isFullscreen, isFullscreenControlsOpen]);
+
+  const readerClass = `${isFullscreen
+    ? 'fb-reader-fullscreen fixed inset-0 z-[70] flex h-[100dvh] flex-col bg-slate-100 p-2 pt-[max(0.5rem,var(--fb-safe-top))] sm:p-4'
+    : 'flex h-[72vh] min-h-[24rem] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-100'}${pptx ? ' fb-document-reader--presentation' : ''}`;
 
   const goToPage = (nextPage: number) => {
     const clampedPage = Math.max(1, Math.min(pageCount, nextPage));
@@ -454,7 +571,14 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
   }, [showMarkdownOutline]);
 
   return (
-    <section className={`${readerClass} ${pdf ? '' : 'fb-document-reader--light'}`} aria-label={`Document reader: ${file.name}`}>
+    <section
+      ref={readerSectionRef}
+      className={`${readerClass} fb-document-reader-shell ${pdf ? '' : 'fb-document-reader--light'}`}
+      aria-label={`Document reader: ${file.name}`}
+      role={isFullscreen ? 'dialog' : undefined}
+      aria-modal={isFullscreen || undefined}
+      tabIndex={isFullscreen ? -1 : undefined}
+    >
       <header className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 border-b border-slate-200 bg-white px-3 py-2 sm:flex sm:items-center sm:justify-between sm:px-4">
         <div className="flex min-w-0 items-center gap-2 sm:flex-1">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-800">
@@ -468,7 +592,16 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
           </div>
           <button
             type="button"
-            onClick={() => setIsFullscreen((value) => !value)}
+            onClick={onRequestSummary}
+            className="ml-auto inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-300/30 bg-amber-300/10 text-amber-300 transition-colors hover:bg-amber-300/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            aria-label={`Open AI Summary for ${file.name}`}
+            title="AI Summary"
+          >
+            <Sparkles className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => (isFullscreen ? exitFullscreen() : setIsFullscreen(true))}
             className="ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
             aria-label={isFullscreen ? 'Exit focus reading mode' : 'Enter focus reading mode'}
             aria-pressed={isFullscreen}
@@ -476,6 +609,31 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
           >
             {isFullscreen ? <Shrink className="h-4 w-4" /> : <Expand className="h-4 w-4" />}
           </button>
+          {isFullscreen && (
+            <button
+              ref={fullscreenControlsButtonRef}
+              type="button"
+              onClick={() => setFullscreenControlsOpen(!fullscreenControlsOpenRef.current)}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/10 text-slate-300 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              aria-label="Reader controls"
+              aria-expanded={isFullscreenControlsOpen}
+              aria-controls="document-reader-controls"
+              title="Reader controls"
+            >
+              <MoreVertical className="h-5 w-5" />
+            </button>
+          )}
+          {!isFullscreen && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+              aria-label="Close document preview"
+              title="Close document preview"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
           {markdown && (
             <button
               type="button"
@@ -488,7 +646,14 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
             </button>
           )}
         </div>
-        <div className="col-span-2 flex w-full flex-nowrap items-center justify-center gap-1 overflow-x-auto border-t border-slate-200 pt-2 sm:col-span-1 sm:w-auto sm:justify-end sm:gap-2 sm:overflow-visible sm:border-t-0 sm:pt-0">
+        <div
+          id="document-reader-controls"
+          ref={fullscreenControlsRef}
+          className={`fb-reader-toolbar-controls col-span-2 flex w-full flex-nowrap items-center justify-center gap-1 overflow-x-auto border-t border-slate-200 pt-2 sm:col-span-1 sm:w-auto sm:justify-end sm:gap-2 sm:overflow-visible sm:border-t-0 sm:pt-0${isFullscreenControlsOpen ? ' is-open' : ''}`}
+          role={isFullscreen ? 'group' : undefined}
+          aria-label={isFullscreen ? 'Reader controls' : undefined}
+          aria-hidden={isFullscreen && !isFullscreenControlsOpen}
+        >
           {markdown && (
             <button
               type="button"
@@ -572,38 +737,75 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
             </>
           )}
           {docx && file.dataUrl && (
-            <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+            <>
               <button
                 type="button"
-                onClick={() => setZoom((value) => Math.max(0.5, Math.round((value - 0.1) * 100) / 100))}
-                disabled={zoom <= 0.5}
-                className="inline-flex h-10 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 sm:w-10"
-                aria-label="Zoom out document"
-                title="Zoom out document"
+                onClick={() => setDocxReflowOverride(!isDocxReflow)}
+                aria-pressed={isDocxReflow}
+                aria-label={isDocxReflow ? 'Use original page layout' : 'Reflow document for reading'}
+                title={isDocxReflow ? 'Switch to original page layout' : 'Switch to reflow reading layout'}
+                className="min-h-10 shrink-0 rounded-lg bg-slate-100 px-2 text-[10px] font-bold text-slate-700 hover:bg-slate-200 sm:text-xs"
               >
-                <Minus className="h-4 w-4" />
+                {isDocxReflow ? 'Pages' : 'Reflow'}
               </button>
-              <span className="min-w-10 text-center text-[10px] font-semibold text-slate-600 sm:min-w-12 sm:text-xs">
-                {Math.round(zoom * 100)}%
+              <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setZoom((value) => Math.max(0.5, Math.round((value - 0.1) * 100) / 100))}
+                  disabled={zoom <= 0.5}
+                  className="inline-flex h-10 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 sm:w-10"
+                  aria-label="Zoom out document"
+                  title="Zoom out document"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="min-w-10 text-center text-[10px] font-semibold text-slate-600 sm:min-w-12 sm:text-xs">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setZoom((value) => Math.min(2, Math.round((value + 0.1) * 100) / 100))}
+                  disabled={zoom >= 2}
+                  className="inline-flex h-10 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 sm:w-10"
+                  aria-label="Zoom in document"
+                  title="Zoom in document"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoom(1)}
+                  aria-label="Reset document zoom"
+                  title="Reset document zoom to 100%"
+                  className="min-h-10 rounded-lg bg-emerald-50 px-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 sm:px-2 sm:text-xs"
+                >
+                  Reset
+                </button>
+              </div>
+            </>
+          )}
+          {isFullscreen && pptx && pptxSlideCount > 0 && (
+            <div className="flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setPptxSlideNumber((slide) => Math.max(0, slide - 1))}
+                disabled={pptxSlideNumber <= 0}
+                className="inline-flex h-10 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 sm:w-10"
+                aria-label="Previous slide"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span aria-live="polite" className="min-w-24 text-center text-xs font-semibold text-slate-700">
+                Slide {pptxSlideNumber + 1} of {pptxSlideCount}
               </span>
               <button
                 type="button"
-                onClick={() => setZoom((value) => Math.min(2, Math.round((value + 0.1) * 100) / 100))}
-                disabled={zoom >= 2}
+                onClick={() => setPptxSlideNumber((slide) => Math.min(pptxSlideCount - 1, slide + 1))}
+                disabled={pptxSlideNumber >= pptxSlideCount - 1}
                 className="inline-flex h-10 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 sm:w-10"
-                aria-label="Zoom in document"
-                title="Zoom in document"
+                aria-label="Next slide"
               >
-                <Plus className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom(1)}
-                aria-label="Reset document zoom"
-                title="Reset document zoom to 100%"
-                className="min-h-10 rounded-lg bg-emerald-50 px-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 sm:px-2 sm:text-xs"
-              >
-                Reset
+                <ChevronRight className="h-4 w-4" />
               </button>
             </div>
           )}
@@ -659,7 +861,7 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
           </div>
         )}
         {docx && file.dataUrl && !loadError && (
-          <div className={`fb-docx-preview fb-preview-paper mx-auto max-w-5xl rounded-md p-3 shadow-sm sm:p-6 ${isLoading ? 'hidden' : ''}`}>
+          <div className={`fb-docx-preview fb-preview-paper mx-auto max-w-5xl rounded-md p-3 shadow-sm sm:p-6 ${isDocxReflow ? 'fb-docx-preview--reading' : ''} ${isLoading ? 'hidden' : ''}`}>
             <div ref={docxStylesRef} />
             <div ref={docxBodyRef} style={{ zoom }} />
           </div>
@@ -671,7 +873,14 @@ export const DocumentReader: React.FC<DocumentReaderProps> = ({ file }) => {
               Loading presentation reader…
             </div>
           }>
-            <PptxPreview file={file} />
+            <PptxPreview
+              file={file}
+              slideCount={pptxSlideCount}
+              slideNumber={pptxSlideNumber}
+              onSlideCountChange={setPptxSlideCount}
+              onSlideNumberChange={setPptxSlideNumber}
+              hideNavigation={isFullscreen}
+            />
           </Suspense>
         )}
         {markdown && !loadError && !isLoading && (
