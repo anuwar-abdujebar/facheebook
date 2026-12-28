@@ -59,9 +59,10 @@ import { supabase } from './lib/supabase';
 import {
   recordStudyDeletion,
   syncStudyCollection,
+  undoAppliedStudyConflict,
   type StudySyncConflict,
 } from './utils/cloudStudySync';
-import { StudySyncConflictModal } from './components/StudySyncConflictModal';
+import { StudySyncUndoToast } from './components/StudySyncUndoToast';
 import {
   applyThemePreference,
   getThemePreference,
@@ -106,6 +107,20 @@ async function withCloudSyncTimeout<T>(sync: (signal: AbortSignal) => Promise<T>
   }
 }
 
+interface StudySyncUndoNotice {
+  id: number;
+  userId: string;
+  conflicts: StudySyncConflict[];
+  error?: string;
+}
+
+function collectAccountConflicts(noticeConflicts: StudySyncConflict[]) {
+  return (conflicts: StudySyncConflict[]) => {
+    noticeConflicts.push(...conflicts.filter((conflict) => conflict.newerSource === 'account'));
+    return Promise.resolve(true);
+  };
+}
+
 export default function App() {
   const { session, signOut } = useFacheeAuth();
   const isLocalDemoUser = isLocalDemoSession(session);
@@ -136,6 +151,10 @@ export default function App() {
   const [cloudSyncError, setCloudSyncError] = useState('');
   const [isRetryingSync, setIsRetryingSync] = useState(false);
   const [syncRequest, setSyncRequest] = useState(0);
+  const [syncUndoNotices, setSyncUndoNotices] = useState<StudySyncUndoNotice[]>([]);
+  const syncUndoUserId = session?.user?.id;
+  const syncUndoNotice = syncUndoNotices.find((notice) => notice.userId === syncUndoUserId);
+  const syncUndoNoticeIdRef = useRef(0);
   
   // Gamification State
   const [userGamification, setUserGamification] = useState<UserGamification | null>(null);
@@ -519,32 +538,82 @@ export default function App() {
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
   );
-  type ConflictRequest = {
-    conflicts: StudySyncConflict[];
-    resolve: (keepChanges: boolean) => void;
-  };
-  const conflictQueueRef = useRef<ConflictRequest[]>([]);
-  const activeConflictRef = useRef<ConflictRequest | null>(null);
-  const [activeConflict, setActiveConflict] = useState<ConflictRequest | null>(null);
-  const confirmAppliedConflicts = useCallback((conflicts: StudySyncConflict[]) => new Promise<boolean>((resolve) => {
-    const request = { conflicts, resolve };
-    if (activeConflictRef.current) {
-      conflictQueueRef.current.push(request);
-      return;
+  const showSyncUndoNotice = useCallback((conflicts: StudySyncConflict[], userId: string) => {
+    const accountConflicts = conflicts.filter((conflict) => conflict.newerSource === 'account');
+    if (accountConflicts.length === 0) return;
+    const notice = {
+      id: ++syncUndoNoticeIdRef.current,
+      userId,
+      conflicts: accountConflicts,
+    };
+    setSyncUndoNotices((current) => [...current, notice]);
+  }, []);
+
+  const dismissSyncUndoNotice = useCallback((id: number) => {
+    setSyncUndoNotices((current) => current.filter((notice) => notice.id !== id));
+  }, []);
+
+  const syncUndoNoticeId = syncUndoNotice?.id;
+  useEffect(() => {
+    if (syncUndoNoticeId === undefined || !dataLoaded) return;
+    // Start each notice's window when it reaches the front of the queue.
+    const timeout = window.setTimeout(() => dismissSyncUndoNotice(syncUndoNoticeId), 10_000);
+    return () => window.clearTimeout(timeout);
+  }, [dataLoaded, dismissSyncUndoNotice, syncUndoNoticeId]);
+
+  useEffect(() => {
+    if (syncUndoNotices.some((notice) => notice.userId !== syncUndoUserId)) {
+      setSyncUndoNotices((current) => current.filter((notice) => notice.userId === syncUndoUserId));
     }
-    activeConflictRef.current = request;
-    setActiveConflict(request);
-  }), []);
-  const handleResolveSyncConflicts = (keepChanges: boolean) => {
-    const current = activeConflictRef.current;
-    const next = conflictQueueRef.current.shift() ?? null;
-    activeConflictRef.current = next;
-    setActiveConflict(next);
-    current?.resolve(keepChanges);
+  }, [syncUndoNotices, syncUndoUserId]);
+
+  const handleUndoSyncChanges = () => {
+    if (!syncUndoNotice) return;
+
+    try {
+      const materialConflicts = new Map(
+        syncUndoNotice.conflicts
+          .filter((conflict) => conflict.collection === 'study_materials')
+          .map((conflict) => [conflict.id, conflict]),
+      );
+      const tipConflicts = new Map(
+        syncUndoNotice.conflicts
+          .filter((conflict) => conflict.collection === 'study_tips')
+          .map((conflict) => [conflict.id, conflict]),
+      );
+      const restoredMaterials = materialConflicts.size
+        ? materials.map((material) => {
+          const conflict = materialConflicts.get(material.id);
+          return conflict ? undoAppliedStudyConflict(conflict, material) : material;
+        })
+        : null;
+      const restoredTips = tipConflicts.size
+        ? tips.map((tip) => {
+          const conflict = tipConflicts.get(tip.id);
+          return conflict ? undoAppliedStudyConflict(conflict, tip) : tip;
+        })
+        : null;
+
+      if (restoredMaterials && restoredMaterials.filter((material) => materialConflicts.has(material.id)).length !== materialConflicts.size) {
+        throw new Error('A library item is no longer available, so this update cannot be safely undone.');
+      }
+      if (restoredTips && restoredTips.filter((tip) => tipConflicts.has(tip.id)).length !== tipConflicts.size) {
+        throw new Error('A study tip is no longer available, so this update cannot be safely undone.');
+      }
+
+      if (restoredMaterials) setMaterials(restoredMaterials);
+      if (restoredTips) setTips(restoredTips);
+      dismissSyncUndoNotice(syncUndoNotice.id);
+    } catch (error) {
+      console.error('Could not undo applied account changes', error);
+      const message = error instanceof Error ? error.message : 'These updates could not be safely undone.';
+      setSyncUndoNotices((current) => current.map((notice) =>
+        notice.id === syncUndoNotice.id ? { ...notice, error: message } : notice,
+      ));
+    }
   };
 
   const handleNativeBack = useCallback(() => {
-    if (activeConflict) return;
     if (isSettingsModalOpen) {
       setIsSettingsModalOpen(false);
       return;
@@ -599,7 +668,6 @@ export default function App() {
       console.error('Could not exit FacheeBook after Android back navigation.', error);
     });
   }, [
-    activeConflict,
     currentTab,
     isAddModalOpen,
     isCalendarOpen,
@@ -666,13 +734,15 @@ export default function App() {
         let nextMaterials = savedMaterials ?? (session?.user ? [] : INITIAL_READING_MATERIALS);
         let nextTips = savedTips ?? (session?.user ? [] : INITIAL_STUDY_TIPS);
         if (session?.user && supabase && !isLocalDemoUser) {
+          const appliedConflicts: StudySyncConflict[] = [];
+          const collectConflicts = collectAccountConflicts(appliedConflicts);
           try {
             const syncedCollections = await withCloudSyncTimeout(async (signal) => {
               const syncedMaterials = await syncStudyCollection(
-                supabase, session.user.id, 'study_materials', nextMaterials, confirmAppliedConflicts, signal,
+                supabase, session.user.id, 'study_materials', nextMaterials, collectConflicts, signal,
               );
               const syncedTips = await syncStudyCollection(
-                supabase, session.user.id, 'study_tips', nextTips, confirmAppliedConflicts, signal,
+                supabase, session.user.id, 'study_tips', nextTips, collectConflicts, signal,
               );
               return { syncedMaterials, syncedTips };
             });
@@ -680,6 +750,7 @@ export default function App() {
             nextTips = syncedCollections.syncedTips;
             if (cancelled) return;
             setCloudReady(true);
+            showSyncUndoNotice(appliedConflicts, session.user.id);
           } catch (error) {
             if (cancelled) return;
             console.error('Initial study-data cloud sync failed', error);
@@ -716,7 +787,7 @@ export default function App() {
     }
     loadData();
     return () => { cancelled = true; };
-  }, [dataScope, session?.user?.id]);
+  }, [dataScope, session?.user?.id, showSyncUndoNotice]);
 
   // Persist only after hydration has completed (including intentionally empty libraries).
   useEffect(() => {
@@ -739,15 +810,18 @@ export default function App() {
     if (!dataLoaded || !cloudReady || !session?.user || !supabase || isLocalDemoUser) return;
     let cancelled = false;
     const timeout = window.setTimeout(async () => {
+      const appliedConflicts: StudySyncConflict[] = [];
+      const collectConflicts = collectAccountConflicts(appliedConflicts);
       try {
         const [mergedMaterials, mergedTips] = await Promise.all([
-          syncStudyCollection(supabase, session.user.id, 'study_materials', materials, confirmAppliedConflicts),
-          syncStudyCollection(supabase, session.user.id, 'study_tips', tips, confirmAppliedConflicts),
+          syncStudyCollection(supabase, session.user.id, 'study_materials', materials, collectConflicts),
+          syncStudyCollection(supabase, session.user.id, 'study_tips', tips, collectConflicts),
         ]);
         if (cancelled) return;
         setMaterials((current) => JSON.stringify(current) === JSON.stringify(mergedMaterials) ? current : mergedMaterials);
         setTips((current) => JSON.stringify(current) === JSON.stringify(mergedTips) ? current : mergedTips);
         setCloudSyncError('');
+        showSyncUndoNotice(appliedConflicts, session.user.id);
       } catch (error) {
         if (cancelled) return;
         console.error('Study-data cloud sync failed', error);
@@ -758,7 +832,7 @@ export default function App() {
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [materials, tips, dataLoaded, cloudReady, session?.user?.id, syncRequest]);
+  }, [materials, tips, dataLoaded, cloudReady, session?.user?.id, syncRequest, showSyncUndoNotice]);
 
   useEffect(() => {
     if (!cloudReady || !session?.user || isLocalDemoUser) return;
@@ -1422,6 +1496,8 @@ export default function App() {
     if (!session?.user || !supabase || isRetryingSync) return;
     setIsRetryingSync(true);
     setCloudSyncError('');
+    const appliedConflicts: StudySyncConflict[] = [];
+    const collectConflicts = collectAccountConflicts(appliedConflicts);
     try {
       const [localMaterials, localTips] = await Promise.all([
         loadMaterialsFromDB(dataScope),
@@ -1429,16 +1505,17 @@ export default function App() {
       ]);
       const mergedCollections = await withCloudSyncTimeout(async (signal) => {
         const mergedMaterials = await syncStudyCollection(
-          supabase, session.user.id, 'study_materials', localMaterials ?? [], confirmAppliedConflicts, signal,
+          supabase, session.user.id, 'study_materials', localMaterials ?? [], collectConflicts, signal,
         );
         const mergedTips = await syncStudyCollection(
-          supabase, session.user.id, 'study_tips', localTips ?? [], confirmAppliedConflicts, signal,
+          supabase, session.user.id, 'study_tips', localTips ?? [], collectConflicts, signal,
         );
         return { mergedMaterials, mergedTips };
       });
       setMaterials(mergedCollections.mergedMaterials);
       setTips(mergedCollections.mergedTips);
       setCloudReady(true);
+      showSyncUndoNotice(appliedConflicts, session.user.id);
     } catch (error) {
       console.error('Manual study-data cloud sync failed', error);
       setCloudSyncError(error instanceof Error ? error.message : 'Cloud sync failed. Please try again.');
@@ -1451,6 +1528,16 @@ export default function App() {
     setMaterialToShare(null);
     setIsShareModalOpen(true);
   };
+
+  const renderSyncUndoToast = (inline = false) => syncUndoNotice && (
+    <StudySyncUndoToast
+      conflictCount={syncUndoNotice.conflicts.length}
+      error={syncUndoNotice.error ?? ''}
+      inline={inline}
+      onDismiss={() => dismissSyncUndoNotice(syncUndoNotice.id)}
+      onUndo={handleUndoSyncChanges}
+    />
+  );
 
   if (!dataLoaded) {
     return (
@@ -1478,13 +1565,6 @@ export default function App() {
             <p className="mt-6 text-center text-[11px] font-semibold tracking-wide text-amber-200/70">PLEASE KEEP THIS PAGE OPEN</p>
           </section>
         </main>
-        {activeConflict && (
-          <StudySyncConflictModal
-            key={activeConflict.conflicts.map((conflict) => `${conflict.collection}:${conflict.id}`).join('|')}
-            conflicts={activeConflict.conflicts}
-            onResolve={handleResolveSyncConflicts}
-          />
-        )}
       </>
     );
   }
@@ -2347,7 +2427,7 @@ export default function App() {
 
       {/* Modal 4: Share & Backup Modal */}
       {isShareModalOpen && (
-        <Suspense fallback={loadingFallback}>
+        <Suspense fallback={<>{loadingFallback}{renderSyncUndoToast()}</>}>
           <ShareModal
             isOpen={true}
             onClose={() => setIsShareModalOpen(false)}
@@ -2361,6 +2441,7 @@ export default function App() {
             cloudSyncError={cloudSyncError}
             isRetryingSync={isRetryingSync}
             onRetryCloudSync={() => void handleRetryCloudSync()}
+            syncUndoToast={renderSyncUndoToast(true)}
             legacyImportAvailable={Boolean(session?.user && !isLocalDemoUser && legacyDataAvailable && !legacyImportUsed)}
             isImportingLegacyData={isImportingLegacyData}
             onImportLegacyData={() => void handleImportLegacyDeviceData()}
@@ -2493,13 +2574,7 @@ export default function App() {
         </div>
       )}
 
-      {activeConflict && (
-        <StudySyncConflictModal
-          key={activeConflict.conflicts.map((conflict) => `${conflict.collection}:${conflict.id}`).join('|')}
-          conflicts={activeConflict.conflicts}
-          onResolve={handleResolveSyncConflicts}
-        />
-      )}
+      {!isShareModalOpen && renderSyncUndoToast()}
 
     </div>
   );
