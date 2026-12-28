@@ -456,6 +456,13 @@ select option { background: #111619; color: #F5F5F4; }
 .fb-results-sort .fb-material-filter-select { min-height: 40px; font-size: 12px; }
 .fb-empty-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 5px 8px 8px 0; padding: 11px 16px; border-radius: 12px; color: #080A0B; background: #F4C75B; font-weight: 850; }
 .fb-mobile-dock { display: none; }
+.fb-sync-undo-toast {
+  position: fixed;
+  z-index: 85;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  width: min(32rem, calc(100vw - 2.5rem));
+}
 .fb-primary-nav-button { font-size: 12px; }
 .fb-tip-category-select { width: 0; max-width: 100%; box-sizing: border-box; }
 .fb-tip-category-menu {
@@ -757,6 +764,13 @@ html.fb-keyboard-open { scroll-padding-bottom: 1rem; }
 
 /* Keep tap targets comfortably usable without changing desktop sizing. */
 @media (max-width: 640px) {
+  .fb-sync-undo-toast {
+    right: 12px;
+    bottom: calc(6.5rem + var(--fb-safe-bottom));
+    left: 12px;
+    width: auto;
+  }
+
   .fb-mobile-dock { bottom: calc(8px + var(--fb-safe-bottom)); }
   .fb-mobile-dock button { min-height: 50px; }
   .fb-mobile-dock button svg { flex: 0 0 auto; }
