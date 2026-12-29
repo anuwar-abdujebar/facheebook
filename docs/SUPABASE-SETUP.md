@@ -15,6 +15,10 @@ If Supabase is not configured, use **Continue with local library** to work with 
 
 Use the Supabase SQL Editor to apply every migration below, in order, to a test project first. Later migrations depend on earlier ones.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:898a8905d8a5ff4b92fedf6516222457b209451b5eb50c23cee63497f61806d5 -->
+
 1. [`202610160001_facheebook_cloud.sql`](../supabase/migrations/202610160001_facheebook_cloud.sql) — cloud tables and account-scoped row policies.
 2. [`202610190001_student_profiles_and_ids.sql`](../supabase/migrations/202610190001_student_profiles_and_ids.sql) — profile fields and database-assigned student IDs.
 3. [`202610200001_study_data_sync.sql`](../supabase/migrations/202610200001_study_data_sync.sql) — personal material and study-tip sync tables/columns.
@@ -24,6 +28,10 @@ Use the Supabase SQL Editor to apply every migration below, in order, to a test 
 7. [`202610240004_community_post_interactions.sql`](../supabase/migrations/202610240004_community_post_interactions.sql) — community comments and likes.
 8. [`202612170001_immutable_student_profile_ids.sql`](../supabase/migrations/202612170001_immutable_student_profile_ids.sql) — protects assigned student IDs from being changed.
 9. [`202612180001_expand_facheebook_id_counter.sql`](../supabase/migrations/202612180001_expand_facheebook_id_counter.sql) — prevents student IDs from being truncated after 999 registrations in a year.
+10. [`202612270001_repair_facheebook_id_counter.sql`](../supabase/migrations/202612270001_repair_facheebook_id_counter.sql) — repairs a missing student ID counter table.
+11. [`202612290001_block_suspended_tip_reports.sql`](../supabase/migrations/202612290001_block_suspended_tip_reports.sql) — prevents suspended users from reporting approved tips.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 These scripts change the database and policies. Review them and apply them deliberately; do not assume that a migration ran because the app builds.
 

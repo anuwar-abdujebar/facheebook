@@ -11,7 +11,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { StudyTip, VoiceMessage } from '../types';
-import { getApiUrl } from '../utils/api';
+import { getApiAuthHeaders, getApiUrl } from '../utils/api';
 import { VoiceTipRecorder } from './VoiceTipRecorder';
 import { VoiceMessagePlayer } from './VoiceMessagePlayer';
 import { VoiceMessageRecorder } from './VoiceMessageRecorder';
@@ -185,7 +185,7 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
     try {
       const res = await fetch(getApiUrl('/api/ai-study-tip'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...await getApiAuthHeaders() },
         body: JSON.stringify({ topic: title || 'Deep Reading', category }),
       });
       if (!res.ok) throw new Error(`AI request failed (${res.status})`);

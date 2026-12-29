@@ -98,7 +98,7 @@ npm run lint
 npm run build
 ```
 
-The smoke test checks the production health endpoint and AI responses. It expects a production server at `APP_URL` (default `http://localhost:4002`) and a locally installed Google Chrome; real Gemini response checks also require `GEMINI_API_KEY`.
+The smoke test checks the production health endpoint and verifies that AI endpoints reject requests without a bearer token. It expects a production server at `APP_URL` (default `http://localhost:4002`) and a locally installed Google Chrome. To also check real AI responses, provide a valid Supabase access token with `SMOKE_SUPABASE_ACCESS_TOKEN` and configure `GEMINI_API_KEY`.
 
 ## AI API
 
@@ -117,6 +117,10 @@ AI responses include `source: "ai"` or `source: "fallback"` so clients can disti
 
 Apply the migrations from `supabase/migrations/` in this order using the Supabase SQL Editor:
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:366c01731779791ef720b75347f5f39b92e2900bdc9627e15095d8eae18641d1 -->
+
 1. `202610160001_facheebook_cloud.sql`
 2. `202610190001_student_profiles_and_ids.sql`
 3. `202610200001_study_data_sync.sql`
@@ -127,8 +131,11 @@ Apply the migrations from `supabase/migrations/` in this order using the Supabas
 8. `202612170001_immutable_student_profile_ids.sql`
 9. `202612180001_expand_facheebook_id_counter.sql`
 10. `202612270001_repair_facheebook_id_counter.sql`
+11. `202612290001_block_suspended_tip_reports.sql`
 
-The latest migration recreates a missing FU-ID counter table and seeds it from IDs still present on profiles, while preserving any higher counter values already stored. If an existing project reports that `public.facheebook_id_counters` is missing, apply migration 10 in the Supabase SQL Editor; it is safe to rerun. If the counter was dropped after profiles were deleted, restore its high-water mark from a database backup first because deleted IDs cannot be inferred from surviving rows. The migration aborts if the active year's counter is already at PostgreSQL's integer limit.
+Migration 10 recreates a missing FU-ID counter table and seeds it from IDs still present on profiles, while preserving any higher counter values already stored. If an existing project reports that `public.facheebook_id_counters` is missing, apply migration 10 in the Supabase SQL Editor; it is safe to rerun. If the counter was dropped after profiles were deleted, restore its high-water mark from a database backup first because deleted IDs cannot be inferred from surviving rows. The migration aborts if the active year's counter is already at PostgreSQL's integer limit.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Community sharing requires a signed-in Supabase account and the community migrations. Local demo accounts do not publish community posts.
 

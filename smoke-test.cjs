@@ -131,14 +131,27 @@ async function main() {
     { name: "ai-generate-quiz", path: "/api/ai-generate-quiz", body: { title: "Photosynthesis", subject: "Biology", keyTakeaways: ["Chlorophyll absorbs red and blue light", "The Calvin cycle fixes CO2"] } },
     { name: "ai-study-tip", path: "/api/ai-study-tip", body: { topic: "Photosynthesis", category: "active_recall" } },
   ];
+  const smokeAccessToken = process.env.SMOKE_SUPABASE_ACCESS_TOKEN;
   for (const c of aiCases) {
-    const t0 = Date.now();
+    const post = (headers) => fetch(BASE + c.path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(c.body),
+    });
+
     try {
-      const res = await fetch(BASE + c.path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(c.body),
-      });
+      const t0 = Date.now();
+      const res = await post();
+      await res.body?.cancel();
+      record(c.name + "-auth-required", res.status === 401, "http=" + res.status + " " + (Date.now() - t0) + "ms");
+    } catch (e) {
+      record(c.name + "-auth-required", false, "error: " + e.message);
+    }
+
+    if (!smokeAccessToken) continue;
+    try {
+      const t0 = Date.now();
+      const res = await post({ Authorization: "Bearer " + smokeAccessToken });
       const json = await res.json();
       const elapsed = Date.now() - t0;
       const isAi = json.source === "ai";
