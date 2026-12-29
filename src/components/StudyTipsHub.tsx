@@ -11,7 +11,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { StudyTip, VoiceMessage } from '../types';
-import { getApiAuthHeaders, getApiUrl } from '../utils/api';
+import { formatAiError, getApiAuthHeaders, getApiUrl } from '../utils/api';
 import { VoiceTipRecorder } from './VoiceTipRecorder';
 import { VoiceMessagePlayer } from './VoiceMessagePlayer';
 import { VoiceMessageRecorder } from './VoiceMessageRecorder';
@@ -224,11 +224,11 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
       // The server falls back to a canned tip when Gemini is unreachable.
       setUsedFallback(data.source === 'fallback');
     } catch (err) {
-      const message = err instanceof Error ? err.message : '';
       setFormError(
-        /sign in/i.test(message)
-          ? message
-          : 'AI suggestions are unavailable right now. You can keep writing your own tip or try again later.'
+        formatAiError(
+          err,
+          'AI suggestions are unavailable right now. You can keep writing your own tip or try again later.'
+        )
       );
     } finally {
       setIsSparkingAi(false);
@@ -566,9 +566,12 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
 
         {/* Search input */}
         <div className="relative min-w-0 w-full md:min-w-[240px] md:w-auto">
+          <label htmlFor="study-tips-search" className="sr-only">Search study tips</label>
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
-            type="text"
+            id="study-tips-search"
+            name="study-tips-search"
+            type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search study tips or tags..."
@@ -726,7 +729,7 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
                 </p>
               )}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="block text-xs font-bold text-slate-700">
+                <label htmlFor="study-tip-title" className="block text-xs font-bold text-slate-700">
                   Tip Title <span className="text-rose-500">*</span>
                 </label>
                 <div className="flex items-center gap-2">
@@ -742,6 +745,8 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
                 </div>
               </div>
               <input
+                id="study-tip-title"
+                name="study-tip-title"
                 type="text"
                 required
                 value={title}
@@ -752,8 +757,10 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Your Nickname</label>
+                  <label htmlFor="study-tip-author" className="block text-xs font-bold text-slate-700 mb-1">Your Nickname</label>
                   <input
+                    id="study-tip-author"
+                    name="study-tip-author"
                     type="text"
                     value={authorName}
                     onChange={(e) => setAuthorName(e.target.value)}
@@ -779,7 +786,7 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
+                  <label htmlFor="study-tip-content" className="block text-xs font-bold text-slate-700">
                     Tip Advice & Instructions <span className="text-rose-500">*</span>
                   </label>
                   <button
@@ -828,6 +835,8 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
                 )}
 
                 <textarea
+                  id="study-tip-content"
+                  name="study-tip-content"
                   ref={tipContentRef}
                   required
                   rows={showVoiceRecorder ? 3 : 4}
@@ -858,8 +867,10 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Tags (comma separated)</label>
+                <label htmlFor="study-tip-tags" className="block text-xs font-bold text-slate-700 mb-1">Tags (comma separated)</label>
                 <input
+                  id="study-tip-tags"
+                  name="study-tip-tags"
                   type="text"
                   value={tagsInput}
                   onChange={(e) => setTagsInput(e.target.value)}

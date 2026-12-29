@@ -46,3 +46,10 @@ export async function getApiAuthHeaders(): Promise<Record<string, string>> {
   if (!accessToken) throw new Error("Sign in with your cloud account to use AI features.");
   return { Authorization: `Bearer ${accessToken}` };
 }
+
+/** Formats AI request errors consistently while preserving sign-in/auth guidance. */
+export function formatAiError(error: unknown, fallbackMessage: string): string {
+  const message = error instanceof Error ? error.message.trim() : "";
+  if (/sign in/i.test(message)) return message;
+  return fallbackMessage;
+}

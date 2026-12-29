@@ -4,11 +4,12 @@ import {
   Lightbulb, Trophy, Clock, Award, Timer, Send, Play,
 } from 'lucide-react';
 import { ReadingMaterial, QuizQuestion } from '../types';
-import { getApiAuthHeaders, getApiUrl } from '../utils/api';
+import { formatAiError, getApiAuthHeaders, getApiUrl } from '../utils/api';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface QuizGeneratorProps {
   materials: ReadingMaterial[];
+  initialMaterial?: ReadingMaterial | null;
   onClose: () => void;
   /** Called with the XP earned and the number of quizzes completed. */
   onComplete?: (xp: number, quizzes: number) => void;
@@ -22,6 +23,7 @@ const DIFFICULTY_COLORS: Record<string, string> = {
 
 export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
   materials,
+  initialMaterial = null,
   onClose,
   onComplete,
 }) => {
@@ -32,7 +34,9 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
   // Set when the server served canned content instead of real Gemini output, so
   // the UI can say so instead of implying the AI authored these questions.
   const [usedFallback, setUsedFallback] = useState(false);
-  const [selectedMaterial, setSelectedMaterial] = useState<ReadingMaterial | null>(null);
+  const [selectedMaterial, setSelectedMaterial] = useState<ReadingMaterial | null>(
+    initialMaterial ?? (materials.length === 1 ? materials[0] : null)
+  );
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -102,7 +106,7 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
       // The server falls back to canned questions when Gemini is unreachable.
       setUsedFallback(data?.source === 'fallback');
     } catch (error) {
-      setGenerateError(error instanceof Error ? error.message : 'Failed to generate quiz');
+      setGenerateError(formatAiError(error, 'Failed to generate quiz. Please try again.'));
     } finally {
       setIsGenerating(false);
     }
@@ -180,14 +184,14 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm sm:p-5" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] backdrop-blur-sm sm:p-5" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="quiz-title"
         tabIndex={-1}
-        className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-amber-300/20 bg-[#111619] shadow-2xl"
+        className="flex max-h-[calc(100dvh-1.5rem-var(--fb-safe-top)-var(--fb-safe-bottom))] sm:max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-amber-300/20 bg-[#111619] shadow-2xl"
       >
         <header className="flex items-start justify-between gap-3 border-b border-slate-700/80 px-4 py-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
@@ -220,18 +224,19 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
                 {materials.map((mat) => (
                   <button
                     key={mat.id}
+                    type="button"
                     onClick={() => setSelectedMaterial(mat)}
-                    className={`w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border transition-all ${
+                    className={`w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-left transition-all ${
                       selectedMaterial?.id === mat.id
-                        ? 'border-purple-200 bg-purple-50 shadow-sm'
-                        : 'border-slate-200 bg-white hover:border-purple-200 hover:bg-purple-25'
+                        ? 'border-amber-300/50 bg-amber-300/10 shadow-sm'
+                        : 'border-slate-200 bg-white hover:border-amber-300/40'
                     }`}
                   >
-                    <div className="flex-1">
-                      <h3 className="text-sm font-bold text-slate-900">{mat.title}</h3>
-                      <p className="text-xs text-slate-500">{mat.subject} • {mat.keyTakeaways.length} key takeaways</p>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-sm font-bold text-slate-900">{mat.title}</h3>
+                      <p className="mt-0.5 text-xs text-slate-500">{mat.subject || 'General'} • {mat.keyTakeaways.length} key takeaways</p>
                     </div>
-                    <div className={`h-6 w-6 rounded-full flex items-center justify-center ${selectedMaterial?.id === mat.id ? 'bg-purple-600 text-white' : 'bg-slate-200 text-slate-500'}`}>
+                    <div className={`h-7 w-7 shrink-0 rounded-full flex items-center justify-center ${selectedMaterial?.id === mat.id ? 'bg-amber-300 text-slate-950' : 'bg-slate-200 text-slate-500'}`}>
                       <Play className="h-3 w-3" />
                     </div>
                   </button>
@@ -264,9 +269,9 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
 
           {/* Error */}
           {generateError && !sessionStarted && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-center">
-              <p className="text-sm text-rose-900">{generateError}</p>
-              <button onClick={() => setGenerateError('')} className="mt-3 text-xs font-bold text-rose-700 underline">Try again</button>
+            <div role="alert" className="mt-4 rounded-xl border border-rose-400/30 bg-rose-950/40 p-4 text-center">
+              <p className="text-sm font-semibold text-rose-100">{generateError}</p>
+              <button type="button" onClick={() => setGenerateError('')} className="mt-3 text-xs font-bold text-amber-300 underline">Dismiss</button>
             </div>
           )}
 
