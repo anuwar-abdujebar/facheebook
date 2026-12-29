@@ -2083,7 +2083,7 @@ export default function App() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search titles, subjects, notes…"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-9 pr-20 text-sm font-medium outline-none transition-all focus:border-indigo-500 focus:bg-white"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-9 pr-11 text-sm font-medium outline-none transition-all focus:border-indigo-500 focus:bg-white sm:pr-20"
                   />
                   <div className="fb-search-tools">
                     {searchQuery ? <button type="button" onClick={() => setSearchQuery('')} aria-label="Clear search" title="Clear search"><X size={15} /></button> : null}

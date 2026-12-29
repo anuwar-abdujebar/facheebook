@@ -86,8 +86,32 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
   // AI Generation State
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [aiNoticeIsError, setAiNoticeIsError] = useState(false);
+  const aiNoticeTimerRef = useRef<number | null>(null);
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   const [isProcessingAttachments, setIsProcessingAttachments] = useState(false);
+
+  const showAiNotice = (message: string | null, isError = false, autoDismissMs?: number) => {
+    if (aiNoticeTimerRef.current !== null) {
+      window.clearTimeout(aiNoticeTimerRef.current);
+      aiNoticeTimerRef.current = null;
+    }
+    setAiNotice(message);
+    setAiNoticeIsError(isError);
+    if (message && autoDismissMs) {
+      aiNoticeTimerRef.current = window.setTimeout(() => {
+        setAiNotice(null);
+        setAiNoticeIsError(false);
+        aiNoticeTimerRef.current = null;
+      }, autoDismissMs);
+    }
+  };
+
+  React.useEffect(() => () => {
+    if (aiNoticeTimerRef.current !== null) {
+      window.clearTimeout(aiNoticeTimerRef.current);
+    }
+  }, []);
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
 
   const goToNextStep = () => {
@@ -493,7 +517,7 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
     }
 
     setIsSummarizing(true);
-    setAiNotice('Analyzing reading notes & structuring takeaways...');
+    showAiNotice('Analyzing reading notes & structuring takeaways...');
 
     try {
       const res = await fetch(getApiUrl('/api/study-summary'), {
@@ -527,17 +551,19 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
       // The server falls back to a canned answer when Gemini is unreachable.
       // Say so explicitly instead of implying the AI actually produced this.
       if ('source' in data && data.source === 'fallback') {
-        setAiNotice('Generated offline sample takeaways (AI unavailable).');
+        showAiNotice('Generated offline sample takeaways (AI unavailable).', false, 3000);
       } else {
-        setAiNotice('✨ Key takeaways generated!');
+        showAiNotice('✨ Key takeaways generated!', false, 3000);
       }
-
-      setTimeout(() => setAiNotice(null), 3000);
     } catch (err) {
       console.warn('AI Summary error:', err);
-      setAiNotice('Study summary is unavailable right now. Please try again later.');
-
-      setTimeout(() => setAiNotice(null), 2500);
+      const message = err instanceof Error ? err.message : '';
+      showAiNotice(
+        /sign in/i.test(message)
+          ? message
+          : 'Study summary is unavailable right now. Please try again later.',
+        true
+      );
     } finally {
       setIsSummarizing(false);
     }
@@ -596,8 +622,8 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-4 overflow-y-auto">
+      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[calc(100dvh-1.5rem-var(--fb-safe-top)-var(--fb-safe-bottom))] sm:max-h-[92dvh] flex flex-col overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-150">
 
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-2 px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-100 bg-slate-50/70">
@@ -621,6 +647,7 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
             type="button"
             onClick={handleClose}
             disabled={isProcessingAttachments}
+            aria-label="Close modal"
             className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors disabled:opacity-50"
           >
             <X className="w-5 h-5" />
@@ -638,7 +665,7 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
               <div
                 key={step}
                 aria-current={currentStep === step ? 'step' : undefined}
-                className={`rounded-xl px-2 py-2 text-center text-xs font-bold ${
+                className={`rounded-xl px-1.5 py-2 text-center text-[11px] font-bold whitespace-nowrap sm:px-2 sm:text-xs ${
                   currentStep === step
                     ? 'bg-indigo-100 text-indigo-900'
                     : currentStep > step
@@ -673,9 +700,26 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
             </div>
 
             {aiNotice && (
-              <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-800 font-medium flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-indigo-600 flex-shrink-0" />
-                <span>{aiNotice}</span>
+              <div
+                role={aiNoticeIsError ? 'alert' : 'status'}
+                className={`p-2.5 rounded-xl border text-xs font-medium flex items-center gap-2 ${
+                  aiNoticeIsError
+                    ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                }`}
+              >
+                <Sparkles className={`w-4 h-4 flex-shrink-0 ${aiNoticeIsError ? 'text-rose-600' : 'text-indigo-600'}`} />
+                <span className="flex-1">{aiNotice}</span>
+                {aiNoticeIsError && (
+                  <button
+                    type="button"
+                    onClick={() => showAiNotice(null)}
+                    aria-label="Dismiss message"
+                    className="ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg hover:bg-black/10"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             )}
 
