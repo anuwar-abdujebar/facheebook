@@ -97,6 +97,7 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
   const [expandedFeaturedTipId, setExpandedFeaturedTipId] = useState<string | null>(null);
   const tipContentRef = useRef<HTMLTextAreaElement | null>(null);
   const categoryMenuRef = useRef<HTMLDivElement | null>(null);
+  const formErrorRef = useRef<HTMLParagraphElement | null>(null);
   const builtInTipIds = new Set(['tip_1', 'tip_2', 'tip_3', 'tip_4', 'tip_5']);
   const canDeleteTip = (tip: StudyTip) => tip.ownerId
     ? tip.ownerId === currentUserId
@@ -149,6 +150,31 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
     };
   }, [isCategoryMenuOpen]);
 
+  useEffect(() => {
+    if (!isShareModalOpen) return;
+    const closeModalOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isCategoryMenuOpen) {
+        setIsShareModalOpen(false);
+      }
+    };
+    const closeModalOnNativeBack = (event: Event) => {
+      setIsShareModalOpen(false);
+      event.preventDefault();
+    };
+    document.addEventListener('keydown', closeModalOnEscape);
+    window.addEventListener('facheebook:android-back', closeModalOnNativeBack);
+    return () => {
+      document.removeEventListener('keydown', closeModalOnEscape);
+      window.removeEventListener('facheebook:android-back', closeModalOnNativeBack);
+    };
+  }, [isShareModalOpen, isCategoryMenuOpen]);
+
+  useEffect(() => {
+    if (isShareModalOpen && formError) {
+      formErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [isShareModalOpen, formError]);
+
   // Filter tips
   const filteredTips = tips.filter((tip) => {
     const matchesCat = selectedCategory === 'all' || tip.category === selectedCategory;
@@ -198,7 +224,12 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
       // The server falls back to a canned tip when Gemini is unreachable.
       setUsedFallback(data.source === 'fallback');
     } catch (err) {
-      setFormError('AI suggestions are unavailable right now. You can keep writing your own tip or try again later.');
+      const message = err instanceof Error ? err.message : '';
+      setFormError(
+        /sign in/i.test(message)
+          ? message
+          : 'AI suggestions are unavailable right now. You can keep writing your own tip or try again later.'
+      );
     } finally {
       setIsSparkingAi(false);
     }
@@ -663,8 +694,11 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
 
       {/* Share a Tip Modal */}
       {isShareModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setIsShareModalOpen(false); }}>
-          <div role="dialog" aria-modal="true" aria-labelledby="share-tip-title" className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-4 sm:p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150 max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setIsShareModalOpen(false); }}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="share-tip-title" className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-4 sm:p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150 max-h-[calc(100dvh-1.5rem-var(--fb-safe-top)-var(--fb-safe-bottom))] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
@@ -675,15 +709,17 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsShareModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700"
+                aria-label="Close tip modal"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
               >
                 ✕
               </button>
             </div>
 
             <form onSubmit={handleFormSubmit} className="space-y-3.5">
-              {formError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{formError}</p>}
+              {formError && <p ref={formErrorRef} role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">{formError}</p>}
               {usedFallback && (
                 <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
                   This is an offline sample tip — the AI service was unavailable.
