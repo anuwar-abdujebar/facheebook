@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { ReadingMaterial, FileAttachment, VideoLink, ReadingStatus } from '../types';
 import { formatBytes } from '../utils/storage';
-import { getApiAuthHeaders, getApiUrl } from '../utils/api';
+import { formatAiError, getApiAuthHeaders, getApiUrl } from '../utils/api';
 
 interface MaterialModalProps {
   isOpen: boolean;
@@ -557,11 +557,8 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
       }
     } catch (err) {
       console.warn('AI Summary error:', err);
-      const message = err instanceof Error ? err.message : '';
       showAiNotice(
-        /sign in/i.test(message)
-          ? message
-          : 'Study summary is unavailable right now. Please try again later.',
+        formatAiError(err, 'Study summary is unavailable right now. Please try again later.'),
         true
       );
     } finally {
@@ -726,12 +723,13 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
 
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label htmlFor="material-title" className="block text-xs font-bold text-slate-700 mb-1">
                   Title <span className="text-rose-500">*</span>
                 </label>
 
                 <input
                   id="material-title"
+                  name="material-title"
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
@@ -741,11 +739,13 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label htmlFor="material-subject" className="block text-xs font-bold text-slate-700 mb-1">
                   Subject
                 </label>
 
                 <input
+                  id="material-subject"
+                  name="material-subject"
                   type="text"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
@@ -760,11 +760,13 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
                 </summary>
                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label htmlFor="material-author" className="block text-xs font-bold text-slate-700 mb-1">
                   Author(s)
                 </label>
 
                 <input
+                  id="material-author"
+                  name="material-author"
                   type="text"
                   value={author}
                   onChange={(e) => setAuthor(e.target.value)}
@@ -774,11 +776,13 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label htmlFor="material-professor" className="block text-xs font-bold text-slate-700 mb-1">
                   Professor / Instructor
                 </label>
 
                 <input
+                  id="material-professor"
+                  name="material-professor"
                   type="text"
                   value={professor}
                   onChange={(e) => setProfessor(e.target.value)}
@@ -788,11 +792,13 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
+                <label htmlFor="material-semester" className="block text-xs font-bold text-slate-700 mb-1">
                   Semester / Term
                 </label>
 
                 <input
+                  id="material-semester"
+                  name="material-semester"
                   type="text"
                   value={semester}
                   onChange={(e) => setSemester(e.target.value)}
@@ -851,11 +857,13 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
               </div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label htmlFor="material-description" className="block text-xs font-bold text-slate-700 mb-1">
                 Overview & Description
               </label>
 
               <textarea
+                id="material-description"
+                name="material-description"
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -866,7 +874,7 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
 
             {/* Key Takeaways */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label htmlFor="material-new-takeaway" className="block text-xs font-bold text-slate-700 mb-1">
                 Key Takeaways & Recall Points
               </label>
 
@@ -892,6 +900,8 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
 
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
                 <input
+                  id="material-new-takeaway"
+                  name="material-new-takeaway"
                   type="text"
                   value={newTakeawayInput}
                   onChange={(e) => setNewTakeawayInput(e.target.value)}
@@ -940,6 +950,8 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto]">
                 <input
+                  id="material-definition-term"
+                  name="material-definition-term"
                   type="text"
                   value={newDefinitionTerm}
                   onChange={(event) => setNewDefinitionTerm(event.target.value)}
@@ -948,6 +960,8 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
                   className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-amber-400"
                 />
                 <input
+                  id="material-definition-text"
+                  name="material-definition-text"
                   type="text"
                   value={newDefinitionText}
                   onChange={(event) => setNewDefinitionText(event.target.value)}
@@ -974,11 +988,13 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label htmlFor="material-tags" className="block text-xs font-bold text-slate-700 mb-1">
                 Tags (comma separated)
               </label>
 
               <input
+                id="material-tags"
+                name="material-tags"
                 type="text"
                 value={tagsInput}
                 onChange={(e) => setTagsInput(e.target.value)}
@@ -988,11 +1004,13 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label htmlFor="material-notes" className="block text-xs font-bold text-slate-700 mb-1">
                 Study Notes (Markdown supported)
               </label>
 
               <textarea
+                id="material-notes"
+                name="material-notes"
                 rows={3}
                 value={notesMarkdown}
                 onChange={(e) => setNotesMarkdown(e.target.value)}

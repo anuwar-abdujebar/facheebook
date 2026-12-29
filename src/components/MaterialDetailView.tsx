@@ -9,7 +9,7 @@ import { ReadingMaterial, FileAttachment, VideoLink, ReadingStatus } from '../ty
 import { formatBytes, getEmbedVideoUrl } from '../utils/storage';
 import { isPdfDocument } from '../utils/pdfHelper';
 import { getAttachmentFormat, isTextAttachment } from '../utils/documentFiles';
-import { getApiAuthHeaders, getApiUrl } from '../utils/api';
+import { formatAiError, getApiAuthHeaders, getApiUrl } from '../utils/api';
 import { buildStudySummaryRequestFields } from '../utils/studySummary';
 import confetti from 'canvas-confetti';
 import { DeleteMaterialDialog } from './DeleteMaterialDialog';
@@ -31,6 +31,7 @@ interface MaterialDetailViewProps {
   onDelete: (id: string) => string | null;
   onShare: (material: ReadingMaterial) => void;
   onStartStudy: (material: ReadingMaterial) => void;
+  onOpenQuiz?: (material: ReadingMaterial) => void;
   onUpdateMaterial: (updated: ReadingMaterial) => void;
 }
 
@@ -55,6 +56,7 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
   onDelete,
   onShare,
   onStartStudy,
+  onOpenQuiz,
   onUpdateMaterial,
 }) => {
   const [activeTab, setActiveTab] = useState<'docs' | 'photos' | 'videos' | 'notes'>('docs');
@@ -303,7 +305,7 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
       });
     } catch (error) {
       if (summaryRequestIdRef.current === requestId) {
-        setSummaryError(error instanceof Error ? error.message : 'The study summary could not be generated.');
+        setSummaryError(formatAiError(error, 'The study summary could not be generated.'));
       }
     } finally {
       if (summaryRequestIdRef.current === requestId) {
@@ -384,6 +386,11 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                 <button type="button" role="menuitem" onClick={() => { setIsOverflowMenuOpen(false); onShare(material); }}>
                   <Share2 className="h-4 w-4" /> Share
                 </button>
+                {onOpenQuiz && (
+                  <button type="button" role="menuitem" onClick={() => { setIsOverflowMenuOpen(false); onOpenQuiz(material); }}>
+                    <Sparkles className="h-4 w-4" /> Practice Quiz
+                  </button>
+                )}
                 <button type="button" role="menuitem" onClick={() => { setIsOverflowMenuOpen(false); onEdit(material); }}>
                   <Edit3 className="h-4 w-4" /> Edit Material
                 </button>
