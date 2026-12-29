@@ -21,6 +21,14 @@ const DIFFICULTY_COLORS: Record<string, string> = {
   hard: 'bg-rose-50 border-rose-200 text-rose-800',
 };
 
+function isQuizAnswerCorrect(question: QuizQuestion, userAnswer: string | undefined): boolean {
+  if (userAnswer === undefined) return false;
+  if (question.type === 'short_answer') {
+    return userAnswer.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase();
+  }
+  return userAnswer === question.correctAnswer;
+}
+
 export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
   materials,
   initialMaterial = null,
@@ -135,7 +143,7 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
 
     questions.forEach((q) => {
       totalPoints += q.points;
-      if (answers[q.id] === q.correctAnswer) {
+      if (isQuizAnswerCorrect(q, answers[q.id])) {
         score += 1;
         earnedPoints += q.points;
       }
@@ -176,7 +184,7 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
   let totalPointsEarned = 0;
   if (sessionCompleted && quizResults) {
     questions.forEach((q) => {
-      if (answers[q.id] === q.correctAnswer) {
+      if (isQuizAnswerCorrect(q, answers[q.id])) {
         correctCount += 1;
         totalPointsEarned += q.points;
       }
@@ -366,6 +374,40 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
                     </button>
                   </div>
                 )}
+
+                {currentQuestion.type === 'short_answer' && (
+                  <div className="mt-6 space-y-2">
+                    <label htmlFor={`quiz-short-answer-${currentQuestion.id}`} className="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Your answer
+                    </label>
+                    <input
+                      id={`quiz-short-answer-${currentQuestion.id}`}
+                      name={`quiz-short-answer-${currentQuestion.id}`}
+                      type="text"
+                      value={answers[currentQuestion.id] ?? ''}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setAnswers((prev) => ({ ...prev, [currentQuestion.id]: value }));
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && (answers[currentQuestion.id] ?? '').trim() && !showExplanation) {
+                          event.preventDefault();
+                          setShowExplanation(true);
+                        }
+                      }}
+                      disabled={showExplanation}
+                      placeholder="Type your answer..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 outline-none focus:border-amber-400 disabled:opacity-75"
+                    />
+                    {showExplanation && (
+                      <p className={`text-xs font-bold ${isQuizAnswerCorrect(currentQuestion, answers[currentQuestion.id]) ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {isQuizAnswerCorrect(currentQuestion, answers[currentQuestion.id])
+                          ? 'Correct!'
+                          : `Expected answer: ${currentQuestion.correctAnswer}`}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {showExplanation && currentQuestion.explanation && (
@@ -382,8 +424,7 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
                 {showExplanation ? (
                   <button
                     onClick={nextQuestion}
-                    disabled={currentQuestionIndex + 1 >= questions.length}
-                    className="flex-1 min-h-11 rounded-xl bg-purple-600 px-5 text-sm font-bold text-white transition hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+                    className="flex-1 inline-flex items-center justify-center min-h-11 rounded-xl bg-amber-300 px-5 text-sm font-bold text-slate-950 transition hover:bg-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                   >
                     {currentQuestionIndex + 1 >= questions.length ? 'Finish Quiz' : 'Next Question'}
                     <ChevronRight className="h-4 w-4 ml-1" />

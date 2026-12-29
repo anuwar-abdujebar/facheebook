@@ -56,6 +56,7 @@ import type { StudyCalendarEvent } from './types';
 import { useFacheeAuth } from './lib/AuthGate';
 import { isLocalDemoSession } from './lib/localDemoAuth';
 import { supabase } from './lib/supabase';
+import { useDialogFocus } from './hooks/useDialogFocus';
 import {
   recordStudyDeletion,
   syncStudyCollection,
@@ -271,6 +272,7 @@ export default function App() {
   const [isQuizModalOpen, setIsQuizModalOpen] = useState(false);
   const [quizTarget, setQuizTarget] = useState<ReadingMaterial | null>(null);
   const [isTimerModalOpen, setIsTimerModalOpen] = useState(false);
+  const calendarDialogRef = useRef<HTMLDivElement>(null);
 
   const handleLoadSampleMaterial = () => {
     const sample = INITIAL_READING_MATERIALS[0];
@@ -643,14 +645,7 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    if (!isCalendarOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsCalendarOpen(false);
-    };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => document.removeEventListener('keydown', closeOnEscape);
-  }, [isCalendarOpen]);
+  useDialogFocus(isCalendarOpen, () => setIsCalendarOpen(false), calendarDialogRef);
 
   const handleNativeBack = useCallback(() => {
     if (isSettingsModalOpen) {
@@ -2465,7 +2460,7 @@ export default function App() {
       {isCalendarOpen && (
         <Suspense fallback={loadingFallback}>
           <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/65 p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCalendarOpen(false); }}>
-            <div className="w-full max-w-4xl">
+            <div ref={calendarDialogRef} role="dialog" aria-modal="true" aria-label="Study calendar" tabIndex={-1} className="w-full max-w-4xl outline-none">
               <div className="mb-3 flex items-center justify-end">
                 <button type="button" onClick={() => setIsCalendarOpen(false)} className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/95 text-slate-600 shadow-sm transition hover:bg-white hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" aria-label="Close study calendar">
                   <X className="h-5 w-5" />
