@@ -619,6 +619,9 @@ select option { background: #111619; color: #F5F5F4; }
 .fb-document-reader--light .fb-document-reader-content {
   background-color: #e8eaed !important;
 }
+.fb-document-reader--light .text-amber-950 {
+  color: #451a03 !important;
+}
 .fb-document-reader-content { overscroll-behavior: contain; }
 .fb-preview-paper {
   background-color: #fff !important;
