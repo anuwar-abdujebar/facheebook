@@ -41,6 +41,8 @@ function cloudRowMatches(cloud: CloudRow | undefined, desired: CloudUpsert): boo
     && JSON.stringify(canonicalize(cloud.payload)) === JSON.stringify(canonicalize(desired.payload));
 }
 
+const MAX_CONCURRENT_WRITES = 8;
+
 async function writeRowsWithOptimisticConcurrency(
   client: SupabaseClient,
   userId: string,
@@ -50,19 +52,15 @@ async function writeRowsWithOptimisticConcurrency(
   signal?: AbortSignal,
 ): Promise<Set<string>> {
   const changedIds = new Set<string>();
-  for (const row of rows) {
+  const writeRow = async (row: CloudUpsert): Promise<boolean> => {
     const expected = expectedRows.get(row.id);
     if (!expected) {
       let insertQuery = client.from(collection).insert(row).select('id');
       if (signal) insertQuery = insertQuery.abortSignal(signal);
       const { data, error } = await insertQuery;
-      if (error?.code === '23505') {
-        changedIds.add(row.id);
-        continue;
-      }
+      if (error?.code === '23505') return true;
       if (error) throw new Error('Could not sync cloud ' + (collection === 'study_materials' ? 'materials' : 'tips') + ': ' + error.message);
-      if (!data?.length) changedIds.add(row.id);
-      continue;
+      return !data?.length;
     }
 
     let updateQuery = client.from(collection)
@@ -76,7 +74,18 @@ async function writeRowsWithOptimisticConcurrency(
     if (error) {
       throw new Error('Could not sync cloud ' + (collection === 'study_materials' ? 'materials' : 'tips') + ': ' + error.message);
     }
-    if (!data?.length) changedIds.add(row.id);
+    return !data?.length;
+  };
+
+  for (let index = 0; index < rows.length; index += MAX_CONCURRENT_WRITES) {
+    signal?.throwIfAborted();
+    const batch = rows.slice(index, index + MAX_CONCURRENT_WRITES);
+    // Let in-flight writes settle before retrying or reporting a failure.
+    const results = await Promise.allSettled(batch.map(writeRow));
+    for (const [offset, result] of results.entries()) {
+      if (result.status === 'rejected') throw result.reason;
+      if (result.value) changedIds.add(batch[offset].id);
+    }
   }
   return changedIds;
 }

@@ -3,7 +3,7 @@ import path from "path";
 import { readFile } from "node:fs/promises";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { rateLimit } from "express-rate-limit";
 import dotenv from "dotenv";
 import { resolvePublicSiteUrl } from "./serverConfig";
@@ -229,6 +229,9 @@ async function authenticateAiRequest(req: express.Request, res: Response, next: 
 
   try {
     const { data, error } = await supabaseAuthClient.auth.getUser(bearerMatch[1]);
+    if (error && (error.status === 429 || (error.status ?? 0) >= 500 || isAuthRetryableFetchError(error))) {
+      return res.status(503).json({ error: "Could not verify your sign-in right now. Please try again." });
+    }
     if (error || !data.user) {
       return res.status(401).json({ error: "Your sign-in has expired. Please sign in again." });
     }

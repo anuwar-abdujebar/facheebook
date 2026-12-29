@@ -133,27 +133,33 @@ async function main() {
   ];
   const smokeAccessToken = process.env.SMOKE_SUPABASE_ACCESS_TOKEN;
   for (const c of aiCases) {
-    const t0 = Date.now();
+    const post = (headers) => fetch(BASE + c.path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(c.body),
+    });
+
     try {
-      const headers = { "Content-Type": "application/json" };
-      if (smokeAccessToken) headers.Authorization = "Bearer " + smokeAccessToken;
-      const res = await fetch(BASE + c.path, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(c.body),
-      });
+      const t0 = Date.now();
+      const res = await post();
+      await res.body?.cancel();
+      record(c.name + "-auth-required", res.status === 401, "http=" + res.status + " " + (Date.now() - t0) + "ms");
+    } catch (e) {
+      record(c.name + "-auth-required", false, "error: " + e.message);
+    }
+
+    if (!smokeAccessToken) continue;
+    try {
+      const t0 = Date.now();
+      const res = await post({ Authorization: "Bearer " + smokeAccessToken });
       const json = await res.json();
       const elapsed = Date.now() - t0;
-      if (!smokeAccessToken) {
-        record(c.name + "-auth-required", res.status === 401, "http=" + res.status + " " + elapsed + "ms");
-        continue;
-      }
       const isAi = json.source === "ai";
       record(c.name + "-source", isAi,
         "source=" + json.source + " model=" + (json.model || "n/a") + " http=" + res.status + " " + elapsed + "ms" +
         (isAi ? "" : " :: FELL BACK TO OFFLINE CONTENT"));
     } catch (e) {
-      record(c.name + (smokeAccessToken ? "-source" : "-auth-required"), false, "error: " + e.message);
+      record(c.name + "-source", false, "error: " + e.message);
     }
   }
 
