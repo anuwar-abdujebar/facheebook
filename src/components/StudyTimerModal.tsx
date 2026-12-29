@@ -48,7 +48,7 @@ export const StudyTimerModal: React.FC<StudyTimerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-5"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <section
@@ -57,7 +57,7 @@ export const StudyTimerModal: React.FC<StudyTimerModalProps> = ({
         aria-modal="true"
         aria-labelledby="study-timer-title"
         tabIndex={-1}
-        className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full p-5 sm:p-7 text-center space-y-5 max-h-[92dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150"
+        className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full p-5 sm:p-7 text-center space-y-5 max-h-[calc(100dvh-1.5rem-var(--fb-safe-top)-var(--fb-safe-bottom))] sm:max-h-[92dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150"
       >
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4 text-left">
           <div className="flex items-center gap-3 min-w-0">

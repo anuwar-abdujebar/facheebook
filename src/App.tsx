@@ -21,8 +21,8 @@ const STATUS_FILTER_OPTIONS: FilterDropdownOption<ReadingStatus | 'all'>[] = [
 ];
 
 const MATERIAL_SORT_OPTIONS: FilterDropdownOption<MaterialSort>[] = [
-  { value: 'updated', label: 'Recently updated' },
-  { value: 'progress', label: 'Reading progress' },
+  { value: 'updated', label: 'Recent' },
+  { value: 'progress', label: 'Progress' },
   { value: 'priority', label: 'Priority' },
   { value: 'title', label: 'Title A–Z' },
 ];
@@ -56,6 +56,7 @@ import type { StudyCalendarEvent } from './types';
 import { useFacheeAuth } from './lib/AuthGate';
 import { isLocalDemoSession } from './lib/localDemoAuth';
 import { supabase } from './lib/supabase';
+import { useDialogFocus } from './hooks/useDialogFocus';
 import {
   recordStudyDeletion,
   syncStudyCollection,
@@ -269,7 +270,38 @@ export default function App() {
   const [isFlashcardModalOpen, setIsFlashcardModalOpen] = useState(false);
   const [flashcardTarget, setFlashcardTarget] = useState<ReadingMaterial | null>(null);
   const [isQuizModalOpen, setIsQuizModalOpen] = useState(false);
+  const [quizTarget, setQuizTarget] = useState<ReadingMaterial | null>(null);
   const [isTimerModalOpen, setIsTimerModalOpen] = useState(false);
+  const calendarDialogRef = useRef<HTMLDivElement>(null);
+
+  const handleLoadSampleMaterial = () => {
+    const sample = INITIAL_READING_MATERIALS[0];
+    if (!sample) return;
+    const now = new Date().toISOString();
+    const starter: ReadingMaterial = {
+      ...sample,
+      id: `mat_sample_${Date.now()}`,
+      pagesRead: 4,
+      totalPages: 18,
+      status: 'reading',
+      documents: [
+        {
+          id: `doc_sample_${Date.now()}`,
+          name: 'Graph_Algorithms_Study_Guide.md',
+          type: 'document',
+          format: 'md',
+          sizeBytes: 1240,
+          textContent: `# Graph Algorithms Study Guide\n\n## 1. Breadth-First Search (BFS)\n- Uses a **FIFO queue** to explore level by level.\n- Finds the shortest path in **unweighted** graphs in \`O(V + E)\` time.\n\n## 2. Dijkstra's Algorithm\n- Uses a **Min-Heap priority queue**.\n- Time complexity: \`O((V + E) log V)\`.\n- **Watchout:** Does not support negative edge weights — use Bellman-Ford instead.\n\n## 3. Depth-First Search (DFS)\n- Uses recursion or a **LIFO stack**.\n- Useful for cycle detection and topological sorting.`,
+          createdAt: now,
+        },
+        ...sample.documents,
+      ],
+      createdAt: now,
+      updatedAt: now,
+    };
+    handleSaveMaterial(starter);
+    setSelectedMaterialDetail(starter);
+  };
 
   // Keep study-calendar data separate between signed-in accounts on shared devices.
   const [calendarState, setCalendarState] = useState<{ scope: string; events: StudyCalendarEvent[] }>(() => {
@@ -612,6 +644,8 @@ export default function App() {
       ));
     }
   };
+
+  useDialogFocus(isCalendarOpen, () => setIsCalendarOpen(false), calendarDialogRef);
 
   const handleNativeBack = useCallback(() => {
     if (isSettingsModalOpen) {
@@ -1653,6 +1687,10 @@ export default function App() {
                 setIsShareModalOpen(true);
               }}
               onStartStudy={handleStartTimerForMaterial}
+              onOpenQuiz={(m) => {
+                setQuizTarget(m);
+                setIsQuizModalOpen(true);
+              }}
               onUpdateMaterial={(updated) => {
                 const previous = materials.find((item) => item.id === updated.id);
                 const progressChanged = Boolean(previous && (
@@ -1728,6 +1766,16 @@ export default function App() {
                 <button type="button" onClick={() => setIsTimerModalOpen(true)} className="fb-home-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:px-4 sm:text-sm">
                   <Clock size={17} /> Focus timer
                 </button>
+                {materials.length > 0 && (
+                  <>
+                    <button type="button" onClick={() => { setQuizTarget(null); setIsQuizModalOpen(true); }} className="fb-home-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:px-4 sm:text-sm">
+                      <Sparkles size={17} /> AI Quiz
+                    </button>
+                    <button type="button" onClick={() => { setFlashcardTarget(null); setIsFlashcardModalOpen(true); }} className="fb-home-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:px-4 sm:text-sm">
+                      <Layers size={17} /> Flashcards
+                    </button>
+                  </>
+                )}
               </div>
             </section>
 
@@ -1895,11 +1943,16 @@ export default function App() {
                   <div className="mt-4 flex flex-col gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="text-sm font-bold text-slate-900">Add your first study material</p>
-                      <p className="mt-1 text-xs leading-5 text-slate-600">Start with one topic, then build your study routine from there.</p>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">Start with one topic, or load a sample guide to explore the reader.</p>
                     </div>
-                    <button type="button" onClick={() => { setEditingMaterial(null); setIsAddModalOpen(true); }} className="min-h-10 shrink-0 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700">
-                      <Plus className="mr-1 inline h-4 w-4" /> Add material
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={handleLoadSampleMaterial} className="min-h-10 shrink-0 rounded-xl border border-amber-300/40 bg-amber-300/10 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-300/20">
+                        Try sample
+                      </button>
+                      <button type="button" onClick={() => { setEditingMaterial(null); setIsAddModalOpen(true); }} className="min-h-10 shrink-0 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-700">
+                        <Plus className="mr-1 inline h-4 w-4" /> Add material
+                      </button>
+                    </div>
                   </div>
                 )}
               </section>
@@ -2082,8 +2135,8 @@ export default function App() {
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search titles, subjects, notes…"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-9 pr-20 text-sm font-medium outline-none transition-all focus:border-indigo-500 focus:bg-white"
+                    placeholder="Search library…"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-9 pr-11 text-sm font-medium outline-none transition-all focus:border-indigo-500 focus:bg-white sm:pr-20"
                   />
                   <div className="fb-search-tools">
                     {searchQuery ? <button type="button" onClick={() => setSearchQuery('')} aria-label="Clear search" title="Clear search"><X size={15} /></button> : null}
@@ -2286,7 +2339,10 @@ export default function App() {
                     : 'Try adjusting your search query, subject, or format filters.'}
                 </p>
                 {materials.length === 0 && !searchQuery && !filterInactiveOnly ? (
-                  <button type="button" onClick={() => { setEditingMaterial(null); setIsAddModalOpen(true); }} className="fb-empty-primary"><Plus size={16} /> Add your first material</button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button type="button" onClick={() => { setEditingMaterial(null); setIsAddModalOpen(true); }} className="fb-empty-primary"><Plus size={16} /> Add your first material</button>
+                    <button type="button" onClick={handleLoadSampleMaterial} className="px-4 py-2.5 rounded-xl border border-amber-300/40 bg-amber-300/10 text-amber-200 text-xs font-bold hover:bg-amber-300/20">Try sample material</button>
+                  </div>
                 ) : null}
                 <button
                   onClick={() => {
@@ -2352,6 +2408,9 @@ export default function App() {
               <button type="button" onClick={() => handleMobileTabClick('flashcards')} aria-current={currentTab === 'flashcards' ? 'page' : undefined}>
                 <Layers size={18} /><span>Cards</span>
               </button>
+              <button type="button" onClick={() => { setIsMobileMoreOpen(false); setQuizTarget(null); setIsQuizModalOpen(true); }}>
+                <Sparkles size={18} /><span>AI Quiz</span>
+              </button>
               <button type="button" onClick={() => handleMobileTabClick('about')} aria-current={currentTab === 'about' ? 'page' : undefined}>
                 <Info size={18} /><span>About</span>
               </button>
@@ -2390,7 +2449,8 @@ export default function App() {
         <Suspense fallback={loadingFallback}>
           <QuizGenerator
             materials={materials}
-            onClose={() => setIsQuizModalOpen(false)}
+            initialMaterial={quizTarget}
+            onClose={() => { setIsQuizModalOpen(false); setQuizTarget(null); }}
             onComplete={(xp, quizzes) => handleXPEarned(xp, { quizzesTaken: quizzes })}
           />
         </Suspense>
@@ -2399,8 +2459,8 @@ export default function App() {
       {/* Study Calendar Planner */}
       {isCalendarOpen && (
         <Suspense fallback={loadingFallback}>
-          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/65 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCalendarOpen(false); }}>
-            <div className="w-full max-w-4xl">
+          <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/65 p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCalendarOpen(false); }}>
+            <div ref={calendarDialogRef} role="dialog" aria-modal="true" aria-label="Study calendar" tabIndex={-1} className="w-full max-w-4xl outline-none">
               <div className="mb-3 flex items-center justify-end">
                 <button type="button" onClick={() => setIsCalendarOpen(false)} className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/95 text-slate-600 shadow-sm transition hover:bg-white hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" aria-label="Close study calendar">
                   <X className="h-5 w-5" />

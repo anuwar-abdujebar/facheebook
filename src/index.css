@@ -232,6 +232,7 @@ a {
   background-color: var(--fb-gold-soft) !important;
 }
 
+.text-amber-950,
 .text-amber-900,
 .text-amber-800,
 .text-amber-700,
@@ -617,6 +618,9 @@ select option { background: #111619; color: #F5F5F4; }
 }
 .fb-document-reader--light .fb-document-reader-content {
   background-color: #e8eaed !important;
+}
+.fb-document-reader--light .text-amber-950 {
+  color: #451a03 !important;
 }
 .fb-document-reader-content { overscroll-behavior: contain; }
 .fb-preview-paper {
@@ -1017,6 +1021,7 @@ html[data-theme="light"] .text-slate-400 {
   color: #64748b !important;
 }
 
+html[data-theme="light"] .text-amber-950,
 html[data-theme="light"] .text-amber-900,
 html[data-theme="light"] .text-amber-800,
 html[data-theme="light"] .text-amber-700,
@@ -2037,10 +2042,10 @@ html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
   }
 
   .fb-reader-fullscreen.fb-document-reader--presentation {
-    padding: max(.25rem, env(safe-area-inset-top))
-      max(.5rem, env(safe-area-inset-right))
-      max(.25rem, env(safe-area-inset-bottom))
-      max(.5rem, env(safe-area-inset-left));
+    padding: max(.25rem, var(--fb-safe-top))
+      max(.5rem, var(--fb-safe-right))
+      max(.25rem, var(--fb-safe-bottom))
+      max(.5rem, var(--fb-safe-left));
   }
 
   .fb-reader-fullscreen.fb-document-reader--presentation .fb-document-reader-content {
