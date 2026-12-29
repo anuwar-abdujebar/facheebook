@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { ReadingMaterial, FileAttachment, VideoLink, ReadingStatus } from '../types';
 import { formatBytes } from '../utils/storage';
-import { getApiUrl } from '../utils/api';
+import { getApiAuthHeaders, getApiUrl } from '../utils/api';
 
 interface MaterialModalProps {
   isOpen: boolean;
@@ -498,7 +498,7 @@ export const MaterialModal: React.FC<MaterialModalProps> = ({
     try {
       const res = await fetch(getApiUrl('/api/study-summary'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...await getApiAuthHeaders() },
         body: JSON.stringify({
           title,
           subject,

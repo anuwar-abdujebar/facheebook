@@ -4,7 +4,7 @@ import {
   Lightbulb, Trophy, Clock, Award, Timer, Send, Play,
 } from 'lucide-react';
 import { ReadingMaterial, QuizQuestion } from '../types';
-import { getApiUrl } from '../utils/api';
+import { getApiAuthHeaders, getApiUrl } from '../utils/api';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface QuizGeneratorProps {
@@ -50,7 +50,7 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
     try {
       const response = await fetch(getApiUrl('/api/ai-generate-quiz'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...await getApiAuthHeaders() },
         body: JSON.stringify({
           title: selectedMaterial.title,
           subject: selectedMaterial.subject,

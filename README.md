@@ -98,7 +98,7 @@ npm run lint
 npm run build
 ```
 
-The smoke test checks the production health endpoint and AI responses. It expects a production server at `APP_URL` (default `http://localhost:4002`) and a locally installed Google Chrome; real Gemini response checks also require `GEMINI_API_KEY`.
+The smoke test checks the production health endpoint and verifies that AI endpoints reject requests without a bearer token. It expects a production server at `APP_URL` (default `http://localhost:4002`) and a locally installed Google Chrome. To also check real AI responses, provide a valid Supabase access token with `SMOKE_SUPABASE_ACCESS_TOKEN` and configure `GEMINI_API_KEY`.
 
 ## AI API
 

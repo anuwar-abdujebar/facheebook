@@ -9,7 +9,7 @@ import { ReadingMaterial, FileAttachment, VideoLink, ReadingStatus } from '../ty
 import { formatBytes, getEmbedVideoUrl } from '../utils/storage';
 import { isPdfDocument } from '../utils/pdfHelper';
 import { getAttachmentFormat, isTextAttachment } from '../utils/documentFiles';
-import { getApiUrl } from '../utils/api';
+import { getApiAuthHeaders, getApiUrl } from '../utils/api';
 import { buildStudySummaryRequestFields } from '../utils/studySummary';
 import confetti from 'canvas-confetti';
 import { DeleteMaterialDialog } from './DeleteMaterialDialog';
@@ -275,7 +275,7 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
     try {
       const response = await fetch(getApiUrl('/api/study-summary'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...await getApiAuthHeaders() },
         body: JSON.stringify(summaryRequest.fields),
         signal: controller.signal,
       });

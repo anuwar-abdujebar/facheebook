@@ -3,6 +3,7 @@ import path from "path";
 import { readFile } from "node:fs/promises";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
+import { createClient } from "@supabase/supabase-js";
 import { rateLimit } from "express-rate-limit";
 import dotenv from "dotenv";
 import { resolvePublicSiteUrl } from "./serverConfig";
@@ -186,6 +187,13 @@ async function generateWithRetry(
 }
 
 const app = express();
+declare global {
+  namespace Express {
+    interface Request {
+      authUserId?: string;
+    }
+  }
+}
 if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_SITE_URL = resolvePublicSiteUrl(
@@ -199,6 +207,38 @@ const API_ALLOWED_ORIGINS = new Set([
   ...((process.env.API_ALLOWED_ORIGINS || "").split(",").map((origin) => origin.trim()).filter(Boolean)),
   ...(PUBLIC_SITE_URL ? [PUBLIC_SITE_URL] : []),
 ]);
+
+const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY
+  || process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+  || process.env.VITE_SUPABASE_ANON_KEY;
+const supabaseAuthClient = SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY
+  ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  })
+  : null;
+
+async function authenticateAiRequest(req: express.Request, res: Response, next: express.NextFunction) {
+  const bearerMatch = req.get("Authorization")?.match(/^Bearer\s+(\S+)$/i);
+  if (!bearerMatch) {
+    return res.status(401).json({ error: "A valid Supabase bearer token is required." });
+  }
+  if (!supabaseAuthClient) {
+    return res.status(503).json({ error: "AI authentication is not configured on this server." });
+  }
+
+  try {
+    const { data, error } = await supabaseAuthClient.auth.getUser(bearerMatch[1]);
+    if (error || !data.user) {
+      return res.status(401).json({ error: "Your sign-in has expired. Please sign in again." });
+    }
+    req.authUserId = data.user.id;
+    return next();
+  } catch (error) {
+    console.error("Could not verify an AI request bearer token", error);
+    return res.status(503).json({ error: "Could not verify your sign-in right now. Please try again." });
+  }
+}
 
 app.use("/api", (req, res, next) => {
   const origin = req.get("Origin");
@@ -224,6 +264,7 @@ const aiApiLimiter = rateLimit({
   // Use a shared store if the service is scaled to multiple instances.
   windowMs: 60_000,
   limit: 10,
+  keyGenerator: (req) => req.authUserId || "unverified",
   standardHeaders: "draft-8",
   legacyHeaders: false,
   handler: (_req, res) => {
@@ -233,7 +274,13 @@ const aiApiLimiter = rateLimit({
 
 app.use(
   ["/api/study-summary", "/api/ai-study-tip", "/api/ai-generate-quiz"],
-  (req, res, next) => req.method === "POST" ? aiApiLimiter(req, res, next) : next(),
+  (req, res, next) => {
+    if (req.method !== "POST") return next();
+    void authenticateAiRequest(req, res, (error?: unknown) => {
+      if (error) return next(error);
+      return aiApiLimiter(req, res, next);
+    });
+  },
 );
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ limit: "100kb", extended: true, parameterLimit: 100 }));
