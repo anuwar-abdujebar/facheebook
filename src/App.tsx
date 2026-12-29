@@ -643,6 +643,15 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    if (!isCalendarOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsCalendarOpen(false);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [isCalendarOpen]);
+
   const handleNativeBack = useCallback(() => {
     if (isSettingsModalOpen) {
       setIsSettingsModalOpen(false);
@@ -1763,9 +1772,14 @@ export default function App() {
                   <Clock size={17} /> Focus timer
                 </button>
                 {materials.length > 0 && (
-                  <button type="button" onClick={() => { setQuizTarget(null); setIsQuizModalOpen(true); }} className="fb-home-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:px-4 sm:text-sm">
-                    <Sparkles size={17} /> AI Quiz
-                  </button>
+                  <>
+                    <button type="button" onClick={() => { setQuizTarget(null); setIsQuizModalOpen(true); }} className="fb-home-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:px-4 sm:text-sm">
+                      <Sparkles size={17} /> AI Quiz
+                    </button>
+                    <button type="button" onClick={() => { setFlashcardTarget(null); setIsFlashcardModalOpen(true); }} className="fb-home-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:px-4 sm:text-sm">
+                      <Layers size={17} /> Flashcards
+                    </button>
+                  </>
                 )}
               </div>
             </section>
