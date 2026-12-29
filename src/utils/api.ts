@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { supabase } from "../lib/supabase";
 
 const API_BASE_URL = (() => {
   const configuredUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
@@ -35,4 +36,13 @@ export function getApiUrl(path: `/api/${string}`): string {
   }
 
   return `${API_BASE_URL}${path}`;
+}
+
+export async function getApiAuthHeaders(): Promise<Record<string, string>> {
+  if (!supabase) throw new Error("Sign in with your cloud account to use AI features.");
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw new Error("Could not verify your sign-in. Please sign in again.");
+  const accessToken = data.session?.access_token;
+  if (!accessToken) throw new Error("Sign in with your cloud account to use AI features.");
+  return { Authorization: `Bearer ${accessToken}` };
 }
