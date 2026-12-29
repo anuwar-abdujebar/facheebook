@@ -38,21 +38,42 @@ type CloudFixture = {
   deleted_at: string | null;
 };
 
-function createSupabaseFixture(cloudRows: CloudFixture[]) {
-  const submittedRows: Array<Array<Record<string, unknown>>> = [];
+function createSupabaseFixture(cloudRows: CloudFixture[], onWrite?: () => Promise<void>) {
+  type WriteRow = Partial<CloudFixture> & { user_id?: string };
+  const inserts: WriteRow[] = [];
+  const updates: Array<{ row: WriteRow; filters: Record<string, string> }> = [];
   const client = {
     from: () => ({
       select: () => ({
         eq: async () => ({ data: cloudRows, error: null }),
       }),
-      upsert: (rows: Array<Record<string, unknown>>) => {
-        submittedRows.push(rows);
-        return Promise.resolve({ error: null });
+      insert: (row: WriteRow) => ({
+        select: async () => {
+          inserts.push(row);
+          await onWrite?.();
+          return { data: [{ id: row.id }], error: null };
+        },
+      }),
+      update: (row: WriteRow) => {
+        const filters: Record<string, string> = {};
+        const query = {
+          eq: (key: string, value: string) => {
+            filters[key] = value;
+            return query;
+          },
+          select: async () => {
+            updates.push({ row, filters });
+            await onWrite?.();
+            const match = cloudRows.find((cloud) => cloud.id === filters.id && cloud.updated_at === filters.updated_at);
+            return { data: match ? [{ id: match.id }] : [], error: null };
+          },
+        };
+        return query;
       },
     }),
   } as unknown as SupabaseClient;
 
-  return { client, submittedRows };
+  return { client, inserts, updates };
 }
 
 function makeTip(overrides: Partial<StudyTip> = {}): StudyTip {
@@ -108,11 +129,11 @@ test('does not undo an account update over a study item edited afterward', () =>
   );
 });
 
-test('does not upsert a cloud row that already matches the local item', async () => {
+test('does not write a cloud row that already matches the local item', async () => {
   storage.clear();
   const tip = makeTip();
   const updatedAt = tip.updatedAt ?? tip.createdAt;
-  const { client, submittedRows } = createSupabaseFixture([{
+  const { client, inserts, updates } = createSupabaseFixture([{
     id: tip.id,
     payload: tip,
     updated_at: updatedAt,
@@ -121,18 +142,19 @@ test('does not upsert a cloud row that already matches the local item', async ()
 
   const merged = await syncStudyCollection(client, 'user-1', 'study_tips', [tip]);
 
-  assert.equal(submittedRows.length, 0);
+  assert.deepEqual(inserts, []);
+  assert.deepEqual(updates, []);
   assert.equal(merged.length, 1);
   assert.equal(merged[0].id, tip.id);
   assert.equal(merged[0].content, tip.content);
 });
 
-test('still upserts a local item that is newer than its cloud row', async () => {
+test('conditionally updates a local item that is newer than its cloud row', async () => {
   storage.clear();
   const localTip = makeTip({ content: 'Updated locally.', updatedAt: '2026-01-03T00:00:00.000Z' });
   const cloudTip = makeTip({ content: 'Older cloud version.', updatedAt: '2026-01-02T00:00:00.000Z' });
   const cloudUpdatedAt = cloudTip.updatedAt ?? cloudTip.createdAt;
-  const { client, submittedRows } = createSupabaseFixture([{
+  const { client, inserts, updates } = createSupabaseFixture([{
     id: cloudTip.id,
     payload: cloudTip,
     updated_at: cloudUpdatedAt,
@@ -141,20 +163,20 @@ test('still upserts a local item that is newer than its cloud row', async () => 
 
   await syncStudyCollection(client, 'user-1', 'study_tips', [localTip]);
 
-  assert.equal(submittedRows.length, 1);
-  const submittedPayload = submittedRows[0][0].payload;
-  assert.ok(submittedPayload && typeof submittedPayload === 'object' && 'content' in submittedPayload);
-  assert.equal(submittedPayload.content, 'Updated locally.');
+  assert.deepEqual(inserts, []);
+  assert.equal(updates.length, 1);
+  assert.deepEqual(updates[0].filters, { user_id: 'user-1', id: localTip.id, updated_at: cloudUpdatedAt });
+  assert.equal(updates[0].row.payload?.content, 'Updated locally.');
 });
 
-test('does not re-upsert a tombstone that is already synchronized', async () => {
+test('does not rewrite a tombstone that is already synchronized', async () => {
   storage.clear();
   const deletedAt = '2026-01-04T00:00:00.000Z';
   storage.setItem(
     'fachee_sync_tombstones_user-1_study_tips',
     JSON.stringify({ 'tip-1': { deletedAt } }),
   );
-  const { client, submittedRows } = createSupabaseFixture([{
+  const { client, inserts, updates } = createSupabaseFixture([{
     id: 'tip-1',
     payload: null,
     updated_at: deletedAt,
@@ -163,6 +185,27 @@ test('does not re-upsert a tombstone that is already synchronized', async () => 
 
   const merged = await syncStudyCollection(client, 'user-1', 'study_tips', []);
 
-  assert.equal(submittedRows.length, 0);
+  assert.deepEqual(inserts, []);
+  assert.deepEqual(updates, []);
   assert.deepEqual(merged, []);
+});
+
+test('inserts new rows concurrently with a bounded number of writes', async () => {
+  storage.clear();
+  let inFlight = 0;
+  let peak = 0;
+  const { client, inserts, updates } = createSupabaseFixture([], async () => {
+    peak = Math.max(peak, ++inFlight);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    inFlight--;
+  });
+  const tips = Array.from({ length: 20 }, (_, index) => makeTip({ id: `tip-${index}` }));
+
+  const merged = await syncStudyCollection(client, 'user-1', 'study_tips', tips);
+
+  assert.deepEqual(inserts.map((row) => row.id).sort(), tips.map((tip) => tip.id).sort());
+  assert.ok(inserts.every((row) => row.user_id === 'user-1'));
+  assert.deepEqual(updates, []);
+  assert.equal(merged.length, tips.length);
+  assert.ok(peak > 1 && peak <= 8, `expected 2–8 concurrent writes, saw ${peak}`);
 });
