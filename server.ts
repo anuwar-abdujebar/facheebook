@@ -259,6 +259,17 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
+const aiAuthLimiter = rateLimit({
+  // Pre-auth limiter to protect external auth verification from abuse.
+  windowMs: 60_000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: (_req, res) => {
+    res.status(429).json({ error: "Too many authentication attempts. Please wait a minute and try again." });
+  },
+});
+
 const aiApiLimiter = rateLimit({
   // Process-local store is suitable for the current single-instance Render service.
   // Use a shared store if the service is scaled to multiple instances.
@@ -276,9 +287,12 @@ app.use(
   ["/api/study-summary", "/api/ai-study-tip", "/api/ai-generate-quiz"],
   (req, res, next) => {
     if (req.method !== "POST") return next();
-    void authenticateAiRequest(req, res, (error?: unknown) => {
-      if (error) return next(error);
-      return aiApiLimiter(req, res, next);
+    return aiAuthLimiter(req, res, (authLimitError?: unknown) => {
+      if (authLimitError) return next(authLimitError);
+      void authenticateAiRequest(req, res, (error?: unknown) => {
+        if (error) return next(error);
+        return aiApiLimiter(req, res, next);
+      });
     });
   },
 );
