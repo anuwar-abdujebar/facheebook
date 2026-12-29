@@ -41,6 +41,46 @@ function cloudRowMatches(cloud: CloudRow | undefined, desired: CloudUpsert): boo
     && JSON.stringify(canonicalize(cloud.payload)) === JSON.stringify(canonicalize(desired.payload));
 }
 
+async function writeRowsWithOptimisticConcurrency(
+  client: SupabaseClient,
+  userId: string,
+  collection: CollectionName,
+  rows: CloudUpsert[],
+  expectedRows: Map<string, CloudRow>,
+  signal?: AbortSignal,
+): Promise<Set<string>> {
+  const changedIds = new Set<string>();
+  for (const row of rows) {
+    const expected = expectedRows.get(row.id);
+    if (!expected) {
+      let insertQuery = client.from(collection).insert(row).select('id');
+      if (signal) insertQuery = insertQuery.abortSignal(signal);
+      const { data, error } = await insertQuery;
+      if (error?.code === '23505') {
+        changedIds.add(row.id);
+        continue;
+      }
+      if (error) throw new Error('Could not sync cloud ' + (collection === 'study_materials' ? 'materials' : 'tips') + ': ' + error.message);
+      if (!data?.length) changedIds.add(row.id);
+      continue;
+    }
+
+    let updateQuery = client.from(collection)
+      .update({ payload: row.payload, updated_at: row.updated_at, deleted_at: row.deleted_at })
+      .eq('user_id', userId)
+      .eq('id', row.id)
+      .eq('updated_at', expected.updated_at)
+      .select('id');
+    if (signal) updateQuery = updateQuery.abortSignal(signal);
+    const { data, error } = await updateQuery;
+    if (error) {
+      throw new Error('Could not sync cloud ' + (collection === 'study_materials' ? 'materials' : 'tips') + ': ' + error.message);
+    }
+    if (!data?.length) changedIds.add(row.id);
+  }
+  return changedIds;
+}
+
 function readTombstones(userId: string, collection: CollectionName): Tombstones {
   try {
     const raw = localStorage.getItem(`fachee_sync_tombstones_${userId}_${collection}`);
@@ -147,6 +187,19 @@ export async function syncStudyCollection<T extends SyncItem>(
   confirmAppliedConflicts?: (conflicts: StudySyncConflict[]) => Promise<boolean>,
   signal?: AbortSignal,
 ): Promise<T[]> {
+  return syncStudyCollectionAttempt(client, userId, collection, localItems, confirmAppliedConflicts, signal);
+}
+
+async function syncStudyCollectionAttempt<T extends SyncItem>(
+  client: SupabaseClient,
+  userId: string,
+  collection: CollectionName,
+  localItems: T[],
+  confirmAppliedConflicts?: (conflicts: StudySyncConflict[]) => Promise<boolean>,
+  signal?: AbortSignal,
+  retryCount = 0,
+  priorConflicts: StudySyncConflict[] = [],
+): Promise<T[]> {
   const query = client
     .from(collection)
     .select('id,payload,updated_at,deleted_at')
@@ -167,7 +220,7 @@ export async function syncStudyCollection<T extends SyncItem>(
   const tombstones = readTombstones(userId, collection);
   const localById = new Map(localItems.map((item) => [item.id, item]));
   const cloudById = new Map(cloudRows.map((row) => [row.id, row]));
-  const conflicts: StudySyncConflict[] = localItems.flatMap((item): StudySyncConflict[] => {
+  const detectedConflicts: StudySyncConflict[] = localItems.flatMap((item): StudySyncConflict[] => {
     const cloud = cloudById.get(item.id);
     if (!cloud?.payload
       || JSON.stringify(canonicalize(cloud.payload)) === JSON.stringify(canonicalize(withoutAttachmentData(item)))) {
@@ -183,6 +236,11 @@ export async function syncStudyCollection<T extends SyncItem>(
       newerSource: Date.parse(cloud.updated_at) >= itemTimestamp(item) ? 'account' : 'local',
     }];
   });
+  const detectedConflictKeys = new Set(detectedConflicts.map((conflict) => `${conflict.collection}:${conflict.id}`));
+  const conflicts = [
+    ...priorConflicts.filter((conflict) => !detectedConflictKeys.has(`${conflict.collection}:${conflict.id}`)),
+    ...detectedConflicts,
+  ];
   const ids = new Set([...localById.keys(), ...cloudById.keys(), ...Object.keys(tombstones)]);
   const upserts: CloudUpsert[] = [];
   const merged: T[] = [];
@@ -229,11 +287,27 @@ export async function syncStudyCollection<T extends SyncItem>(
     if (deletedAt) delete tombstones[id];
   }
 
-  if (upserts.length > 0) {
-    const saveQuery = client.from(collection).upsert(upserts, { onConflict: 'user_id,id' });
-    const { error: saveError } = await (signal ? saveQuery.abortSignal(signal) : saveQuery);
-    if (saveError) throw new Error(`Could not sync cloud ${collection === 'study_materials' ? 'materials' : 'tips'}: ${saveError.message}`);
+  const expectedRows = new Map(cloudRows.map((row) => [row.id, row]));
+  const changedIds = upserts.length
+    ? await writeRowsWithOptimisticConcurrency(client, userId, collection, upserts, expectedRows, signal)
+    : new Set<string>();
+  if (changedIds.size) {
+    if (retryCount >= 3) {
+      const latestQuery = client.from(collection)
+        .select('id,payload,updated_at,deleted_at')
+        .in('id', [...changedIds])
+        .eq('user_id', userId);
+      const { error: latestError } = await (signal ? latestQuery.abortSignal(signal) : latestQuery);
+      if (latestError) throw new Error('Could not reload the latest cloud state: ' + latestError.message);
+      throw new Error('Cloud ' + (collection === 'study_materials' ? 'materials' : 'tips') + ' changed repeatedly during sync. The latest remote state was reloaded; retry to review the current version.');
+    }
+    // Re-enter with the latest remote rows so timestamp-based conflict resolution
+    // chooses a winner before another conditional write is attempted.
+    return syncStudyCollectionAttempt(
+      client, userId, collection, localItems, confirmAppliedConflicts, signal, retryCount + 1, conflicts,
+    );
   }
+  for (const row of upserts) expectedRows.set(row.id, row);
   if (conflicts.length && confirmAppliedConflicts && !await confirmAppliedConflicts(conflicts)) {
     const rollbackTimestamp = new Date().toISOString();
     const rollbackRows = conflicts.map((conflict) => {
@@ -247,10 +321,21 @@ export async function syncStudyCollection<T extends SyncItem>(
         deleted_at: null,
       };
     });
-    const rollbackQuery = client.from(collection).upsert(rollbackRows, { onConflict: 'user_id,id' });
-    const { error: rollbackError } = await (signal ? rollbackQuery.abortSignal(signal) : rollbackQuery);
-    if (rollbackError) {
-      throw new Error(`Could not discard the synced changes and restore the earlier version: ${rollbackError.message}`);
+    const rollbackChangedIds = await writeRowsWithOptimisticConcurrency(
+      client, userId, collection, rollbackRows, expectedRows, signal,
+    );
+    if (rollbackChangedIds.size) {
+      // The rollback was based on an older snapshot. Reload before returning an
+      // error so no stale rollback can replace the newer remote edit.
+      const latestQuery = client.from(collection)
+        .select('id,payload,updated_at,deleted_at')
+        .in('id', [...rollbackChangedIds])
+        .eq('user_id', userId);
+      const { error: latestError } = await (signal ? latestQuery.abortSignal(signal) : latestQuery);
+      if (latestError) {
+        throw new Error('Could not discard the synced changes safely: ' + latestError.message);
+      }
+      throw new Error('Cloud data changed while declining a sync update. Your rollback was not applied over the newer edit; retry sync to review the latest version.');
     }
     const previousById = new Map(rollbackRows.map((row) => [row.id, row.payload]));
     for (let index = merged.length - 1; index >= 0; index -= 1) {
