@@ -215,10 +215,28 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
         <div className="overflow-y-auto px-4 py-5 sm:px-6 sm:py-6">
           {/* Material Selection */}
           {!sessionStarted && !sessionCompleted && (
+            materials.length === 0 ? (
+              <div className="mx-auto flex max-w-md flex-col items-center py-8 text-center sm:py-10">
+                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-amber-300/10 text-amber-300">
+                  <Timer className="h-8 w-8" />
+                </div>
+                <h3 className="text-lg font-extrabold text-slate-100">No study materials yet</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-300">
+                  Add a study material or load a sample guide first, then come back to generate a practice quiz.
+                </p>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="mt-5 min-h-11 rounded-xl bg-amber-300 px-5 text-sm font-bold text-slate-950 transition hover:bg-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                >
+                  Back to study space
+                </button>
+              </div>
+            ) : (
             <div className="space-y-4">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-sm font-semibold text-slate-600">Choose study material</span>
-                <span className="text-xs font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded">AI Generated</span>
+                <span className="text-sm font-semibold text-slate-300">Choose study material</span>
+                <span className="text-xs font-bold text-amber-300 bg-amber-300/10 border border-amber-300/20 px-2.5 py-0.5 rounded-full">AI Generated</span>
               </div>
               <div className="space-y-2">
                 {materials.map((mat) => (
@@ -249,11 +267,12 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
                 type="button"
                 onClick={generateQuiz}
                 disabled={!selectedMaterial || isGenerating}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-purple-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-purple-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 disabled:cursor-not-allowed disabled:bg-slate-300"
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-300 px-4 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isGenerating ? 'Generating…' : 'Generate Quiz'}
               </button>
             </div>
+            )
           )}
 
           {/* Generating */}

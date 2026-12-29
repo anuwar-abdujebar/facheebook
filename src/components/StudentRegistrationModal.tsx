@@ -215,9 +215,21 @@ export const StudentRegistrationModal: React.FC<StudentRegistrationModalProps> =
     },
   }[activeProfileSection];
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !saving) onClose();
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [isOpen, saving, onClose]);
+
   return (
-    <div className="fb-profile-overlay fixed inset-0 z-[60] flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="fb-profile-dialog relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-3 sm:my-6 animate-in fade-in zoom-in-95 duration-200 max-h-[calc(100dvh-1.5rem-var(--fb-safe-top)-var(--fb-safe-bottom))] sm:max-h-[94dvh] flex flex-col">
+    <div
+      className="fb-profile-overlay fixed inset-0 z-[60] flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto"
+      onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}
+    >
+      <div role="dialog" aria-modal="true" aria-label="Student profile" className="fb-profile-dialog relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-3 sm:my-6 animate-in fade-in zoom-in-95 duration-200 max-h-[calc(100dvh-1.5rem-var(--fb-safe-top)-var(--fb-safe-bottom))] sm:max-h-[94dvh] flex flex-col">
         
         {/* Header Ribbon */}
         <div className="fb-student-modal-header fb-profile-header bg-gradient-to-r from-[#111619] via-[#1B242A] to-[#080A0B] text-white p-4 sm:p-6 flex items-start justify-between gap-2 shrink-0 border-b border-indigo-900/50">
