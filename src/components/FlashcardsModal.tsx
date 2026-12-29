@@ -177,14 +177,14 @@ export const FlashcardsModal: React.FC<FlashcardsModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-sm sm:p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/65 p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] backdrop-blur-sm sm:p-5" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="flashcards-title"
         tabIndex={-1}
-        className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-amber-300/20 bg-[#111619] shadow-2xl"
+        className="flex max-h-[calc(100dvh-1.5rem-var(--fb-safe-top)-var(--fb-safe-bottom))] sm:max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-amber-300/20 bg-[#111619] shadow-2xl"
       >
         <header className="flex items-start justify-between gap-2 border-b border-slate-700/80 px-3 py-3 sm:gap-3 sm:px-6 sm:py-4">
           <div className="flex min-w-0 items-center gap-3">

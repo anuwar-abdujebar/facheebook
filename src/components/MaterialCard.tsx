@@ -312,10 +312,11 @@ export const MaterialCard: React.FC<MaterialCardProps> = ({
             <button
               onClick={handleIncrementPages}
               disabled={material.pagesRead >= material.totalPages}
+              aria-label="Add 5 pages"
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-blue-900 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <Plus className="h-3.5 w-3.5" />
-              +5 Pages
+              5 Pages
             </button>
 
             <button
