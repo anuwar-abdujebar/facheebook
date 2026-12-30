@@ -9,6 +9,7 @@ export interface FileAttachment {
   format: string; // e.g., 'pdf', 'docx', 'png', 'mp4', 'pptx', 'zip', etc.
   sizeBytes: number;
   dataUrl?: string; // base64 or object URL for preview and download
+  storage_path?: string; // private Supabase Storage object path for cross-device access
   textContent?: string; // for text-based docs preview
   createdAt: string;
 }

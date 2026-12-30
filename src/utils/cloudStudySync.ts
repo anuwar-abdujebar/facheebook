@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ReadingMaterial, StudyTip } from '../types';
+import { removeUnreferencedPersonalMaterialFiles, uploadPersonalMaterialAttachments } from './personalMaterialFiles';
 
 type SyncItem = ReadingMaterial | StudyTip;
 type CollectionName = 'study_materials' | 'study_tips';
@@ -42,6 +43,16 @@ function cloudRowMatches(cloud: CloudRow | undefined, desired: CloudUpsert): boo
 }
 
 const MAX_CONCURRENT_WRITES = 8;
+const METADATA_SYNC_TIMEOUT_MS = 15_000;
+
+function withBoundedSignal(parent: AbortSignal | undefined, timeoutMs: number, message: string): AbortSignal {
+  const controller = new AbortController();
+  const abortFromParent = () => controller.abort(parent?.reason ?? new DOMException('Aborted', 'AbortError'));
+  if (parent?.aborted) abortFromParent();
+  else parent?.addEventListener('abort', abortFromParent, { once: true });
+  setTimeout(() => controller.abort(new DOMException(message, 'TimeoutError')), timeoutMs);
+  return controller.signal;
+}
 
 async function writeRowsWithOptimisticConcurrency(
   client: SupabaseClient,
@@ -121,13 +132,19 @@ function withoutAttachmentData(item: SyncItem): SyncItem {
     const { voiceMessage: _voiceMessage, ...tip } = item;
     return tip;
   }
-  const strip = (attachments: ReadingMaterial['photos']) => attachments.map(({ dataUrl: _dataUrl, ...attachment }) => attachment);
+  const strip = (attachments: ReadingMaterial['photos']) => attachments.map(({ dataUrl, ...attachment }) => dataUrl && (dataUrl.startsWith('http://') || dataUrl.startsWith('https://')) ? { ...attachment, dataUrl } : attachment);
   return {
     ...item,
     photos: strip(item.photos),
     shortVideos: strip(item.shortVideos),
     documents: strip(item.documents),
   };
+}
+
+function withoutStoragePaths(item: SyncItem): SyncItem {
+  if (!('photos' in item)) return item;
+  const strip = (files: ReadingMaterial['photos']) => files.map(({ storage_path: _path, ...file }) => file);
+  return { ...item, photos: strip(item.photos), shortVideos: strip(item.shortVideos), documents: strip(item.documents) };
 }
 
 function preserveLocalAttachmentData(cloudItem: SyncItem, localItem: SyncItem | undefined): SyncItem {
@@ -139,7 +156,13 @@ function preserveLocalAttachmentData(cloudItem: SyncItem, localItem: SyncItem | 
   const restore = (cloudFiles: ReadingMaterial['photos'], localFiles: ReadingMaterial['photos']) =>
     cloudFiles.map((file) => {
       const localFile = localFiles.find((candidate) => candidate.id === file.id);
-      return localFile?.dataUrl ? { ...file, dataUrl: localFile.dataUrl } : file;
+      return {
+        ...file,
+        ...(localFile?.dataUrl ? { dataUrl: localFile.dataUrl } : {}),
+        ...(localFile?.storage_path || file.storage_path
+          ? { storage_path: localFile?.storage_path || file.storage_path }
+          : {}),
+      };
     });
   return {
     ...cloudItem,
@@ -147,6 +170,17 @@ function preserveLocalAttachmentData(cloudItem: SyncItem, localItem: SyncItem | 
     shortVideos: restore(cloudItem.shortVideos, localItem.shortVideos),
     documents: restore(cloudItem.documents, localItem.documents),
   };
+}
+
+function keepOwnedStoragePaths(item: SyncItem, userId: string): SyncItem {
+  if (!('photos' in item)) return item;
+  const owner = encodeURIComponent(userId);
+  const clean = (files: ReadingMaterial['photos']) => files.map((file) =>
+    file.storage_path && file.storage_path.split('/')[0] !== owner
+      ? { ...file, storage_path: undefined }
+      : file,
+  );
+  return { ...item, photos: clean(item.photos), shortVideos: clean(item.shortVideos), documents: clean(item.documents) };
 }
 
 export function undoAppliedStudyConflict(
@@ -209,6 +243,14 @@ async function syncStudyCollectionAttempt<T extends SyncItem>(
   retryCount = 0,
   priorConflicts: StudySyncConflict[] = [],
 ): Promise<T[]> {
+  const parentSignal = signal;
+  if (collection === 'study_materials') {
+    localItems = await uploadPersonalMaterialAttachments(
+      client, userId, localItems as ReadingMaterial[], signal,
+    ) as T[];
+  }
+  signal = withBoundedSignal(parentSignal, METADATA_SYNC_TIMEOUT_MS, 'Cloud metadata sync exceeded its fifteen-second limit.');
+
   const query = client
     .from(collection)
     .select('id,payload,updated_at,deleted_at')
@@ -232,7 +274,7 @@ async function syncStudyCollectionAttempt<T extends SyncItem>(
   const detectedConflicts: StudySyncConflict[] = localItems.flatMap((item): StudySyncConflict[] => {
     const cloud = cloudById.get(item.id);
     if (!cloud?.payload
-      || JSON.stringify(canonicalize(cloud.payload)) === JSON.stringify(canonicalize(withoutAttachmentData(item)))) {
+      || JSON.stringify(canonicalize(withoutStoragePaths(cloud.payload))) === JSON.stringify(canonicalize(withoutStoragePaths(withoutAttachmentData(item))))) {
       return [];
     }
     return [{
@@ -282,7 +324,7 @@ async function syncStudyCollectionAttempt<T extends SyncItem>(
     const cloudIsNewer = Boolean(cloud && (!local || Date.parse(cloud.updated_at) >= itemTimestamp(local)));
     const winner = cloudIsNewer ? cloud!.payload : local ?? cloud?.payload;
     if (!winner) continue;
-    const payload = preserveLocalAttachmentData(winner, local);
+    const payload = keepOwnedStoragePaths(preserveLocalAttachmentData(winner, local), userId);
     const timestamp = cloudIsNewer ? cloud!.updated_at : new Date(itemTimestamp(winner) || Date.now()).toISOString();
     const activeRow: CloudUpsert = {
       id,
@@ -313,7 +355,7 @@ async function syncStudyCollectionAttempt<T extends SyncItem>(
     // Re-enter with the latest remote rows so timestamp-based conflict resolution
     // chooses a winner before another conditional write is attempted.
     return syncStudyCollectionAttempt(
-      client, userId, collection, localItems, confirmAppliedConflicts, signal, retryCount + 1, conflicts,
+      client, userId, collection, localItems, confirmAppliedConflicts, parentSignal, retryCount + 1, conflicts,
     );
   }
   for (const row of upserts) expectedRows.set(row.id, row);
@@ -351,6 +393,19 @@ async function syncStudyCollectionAttempt<T extends SyncItem>(
       const previous = previousById.get(merged[index].id);
       if (previous) merged[index] = previous as T;
     }
+  }
+  if (collection === 'study_materials') {
+    const pathsIn = (item: SyncItem | null): string[] => item && 'photos' in item
+      ? [...item.photos, ...item.shortVideos, ...item.documents]
+        .flatMap((attachment) => attachment.storage_path ? [attachment.storage_path] : [])
+      : [];
+    const previousPaths = cloudRows.flatMap((row) => pathsIn(row.payload));
+    const livePaths = new Set([...expectedRows.values()]
+      .filter((row) => !row.deleted_at)
+      .flatMap((row) => pathsIn(row.payload)));
+    for (const item of merged) for (const path of pathsIn(item)) livePaths.add(path);
+    const cleanupSignal = withBoundedSignal(parentSignal, METADATA_SYNC_TIMEOUT_MS, 'Personal-file cleanup exceeded its fifteen-second limit.');
+    await removeUnreferencedPersonalMaterialFiles(client, userId, previousPaths, livePaths, cleanupSignal);
   }
   try {
     localStorage.setItem(`fachee_sync_tombstones_${userId}_${collection}`, JSON.stringify(tombstones));

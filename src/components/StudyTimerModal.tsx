@@ -4,6 +4,7 @@ import {
   CheckCircle2, AlertCircle,
 } from 'lucide-react';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import type { AppNotificationPermission } from '../utils/notifications';
 
 interface StudyTimerModalProps {
   isOpen: boolean;
@@ -15,7 +16,9 @@ interface StudyTimerModalProps {
   onToggleTimer: () => void;
   onResetTimer: () => void;
   onSetMode: (mode: 'focus' | 'break') => void;
-  notificationPermission: NotificationPermission | 'unsupported';
+  notificationPermission: AppNotificationPermission;
+  isNativeAndroid: boolean;
+  onOpenNotificationSettings: () => void;
   onEnableNotifications: () => void;
 }
 
@@ -30,6 +33,8 @@ export const StudyTimerModal: React.FC<StudyTimerModalProps> = ({
   onResetTimer,
   onSetMode,
   notificationPermission,
+  isNativeAndroid,
+  onOpenNotificationSettings,
   onEnableNotifications,
 }) => {
   const dialogRef = useRef<HTMLElement>(null);
@@ -160,14 +165,18 @@ export const StudyTimerModal: React.FC<StudyTimerModalProps> = ({
             <div className="flex-1 min-w-0">
               <p className="text-sm font-bold text-slate-800">Session completion alerts</p>
               <p className="text-xs text-slate-500 mt-1">
-                {notificationPermission === 'granted' ? 'Notifications are enabled. You’ll get an alert when a session ends.' : notificationPermission === 'denied' ? 'Notifications are blocked by your browser. You can change this in site settings.' : notificationPermission === 'unsupported' ? 'This browser does not support desktop notifications. The timer will still show in-app feedback.' : 'Enable notifications to be alerted when a focus or break session ends.'}
+                {notificationPermission === 'granted' ? 'Notifications are enabled. You’ll get an alert when a session ends.' : notificationPermission === 'denied' ? isNativeAndroid ? 'Notifications are blocked for FacheeBook. Open Android notification settings to allow them.' : 'Notifications are blocked by your browser. You can change this in site settings.' : notificationPermission === 'unsupported' ? 'Notifications are not supported here. The timer will still show in-app feedback.' : 'Enable notifications to be alerted when a focus or break session ends.'}
               </p>
               {notificationsAvailable && notificationPermission !== 'granted' && notificationPermission !== 'denied' && (
                 <button type="button" onClick={onEnableNotifications} className="mt-3 min-h-10 px-3.5 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-bold hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
                   Enable notifications
                 </button>
               )}
-              {notificationPermission === 'denied' && <p className="mt-2 flex items-start gap-1.5 text-[11px] text-amber-800"><AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> Browser permission must be changed in site settings.</p>}
+              {notificationPermission === 'denied' && (isNativeAndroid ? (
+                <button type="button" onClick={onOpenNotificationSettings} className="mt-3 min-h-10 px-3.5 rounded-xl bg-white border border-amber-300 text-amber-900 text-xs font-bold hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
+                  Open Android notification settings
+                </button>
+              ) : <p className="mt-2 flex items-start gap-1.5 text-[11px] text-amber-800"><AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> Browser permission must be changed in site settings.</p>)}
             </div>
           </div>
         </div>

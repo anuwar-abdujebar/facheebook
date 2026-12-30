@@ -1,7 +1,8 @@
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { ReadingMaterial, StudyTip, ReadingStatus, StudentProfile, UserStats, Badge, UserGamification } from './types';
+import { cancelStudyTimerNotifications, getAppNotificationPermission, isAndroidApp, requestAppNotificationPermission, scheduleStudyTimerNotification, showAppNotification, openAppNotificationSettings } from './utils/notifications';
+import { FileAttachment, ReadingMaterial, StudyTip, ReadingStatus, StudentProfile, UserStats, Badge, UserGamification } from './types';
 
 /** Optional counter increments applied alongside an XP award. */
 interface GamificationStatDelta {
@@ -91,13 +92,13 @@ const StudyRoadmap = lazy(() => import('./components/StudyRoadmap').then((module
 const StudentRegistrationModal = lazy(() => import('./components/StudentRegistrationModal').then((module) => ({ default: module.StudentRegistrationModal })));
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((module) => ({ default: module.SettingsModal })));
 
-async function withCloudSyncTimeout<T>(sync: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withCloudSyncTimeout<T>(sync: (signal: AbortSignal) => Promise<T>, timeoutMs = 15_000): Promise<T> {
   const controller = new AbortController();
   let timedOut = false;
   const timeout = window.setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 15_000);
+  }, timeoutMs);
   try {
     return await sync(controller.signal);
   } catch (error) {
@@ -567,9 +568,59 @@ export default function App() {
   const [pomodoroCountDate, setPomodoroCountDate] = useState(() => localDateKey());
   const timerIntervalRef = useRef<number | null>(null);
   const timerDeadlineRef = useRef<number | null>(initialTimer?.deadline ?? null);
-  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>(() =>
-    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  const [timerDeadline, setTimerDeadlineState] = useState<number | null>(() => initialTimer?.deadline ?? null);
+  const scheduledTimerNotificationsRef = useRef<Map<number, number>>(new Map());
+  const timerNotificationGenerationRef = useRef(0);
+  const setTimerDeadline = (deadline: number | null) => {
+    timerDeadlineRef.current = deadline;
+    setTimerDeadlineState(deadline);
+  };
+  const readScheduledTimerDeadlines = (): number[] => {
+    try {
+      const raw = localStorage.getItem('fachee_study_timer_scheduled_deadlines');
+      if (raw === null) {
+        const legacy = Number(localStorage.getItem('fachee_study_timer_scheduled_deadline'));
+        return Number.isFinite(legacy) && legacy > 0 ? [legacy] : [];
+      }
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) return parsed.filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+      return [];
+    } catch { return []; }
+  };
+  const cancelTimerAlarm = (deadline: number | null) => {
+    if (deadline === null) return;
+    timerNotificationGenerationRef.current += 1;
+    const id = scheduledTimerNotificationsRef.current.get(deadline)
+      ?? Math.max(1, Math.floor(deadline % 2_147_483_647));
+    scheduledTimerNotificationsRef.current.delete(deadline);
+    try {
+      const remaining = readScheduledTimerDeadlines().filter((scheduled) => scheduled !== deadline);
+      localStorage.setItem('fachee_study_timer_scheduled_deadlines', JSON.stringify(remaining));
+      localStorage.removeItem('fachee_study_timer_scheduled_deadline');
+    } catch { /* Cancellation still proceeds. */ }
+    void cancelStudyTimerNotifications([id]).catch((error) => console.warn('Could not cancel the study timer notification.', error));
+  };
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'prompt' | 'unsupported'>(() =>
+    Capacitor.isNativePlatform() ? 'prompt' : typeof window !== 'undefined' && 'Notification' in window ? (Notification.permission === 'default' ? 'prompt' : Notification.permission) : 'unsupported'
   );
+  useEffect(() => {
+    let isActive = true;
+    let appStateListener: Awaited<ReturnType<typeof CapacitorApp.addListener>> | undefined;
+    const refreshNotificationPermission = async () => {
+      const permission = await getAppNotificationPermission();
+      if (isActive) setNotificationPermission(permission);
+    };
+    void refreshNotificationPermission();
+    if (Capacitor.isNativePlatform()) {
+      void CapacitorApp.addListener('appStateChange', ({ isActive: appIsActive }) => {
+        if (appIsActive) void refreshNotificationPermission();
+      }).then((listener) => {
+        if (isActive) appStateListener = listener;
+        else void listener.remove();
+      }).catch((error) => console.error("Could not observe notification settings changes.", error));
+    }
+    return () => { isActive = false; void appStateListener?.remove(); };
+  }, []);
   const showSyncUndoNotice = useCallback((conflicts: StudySyncConflict[], userId: string) => {
     const accountConflicts = conflicts.filter((conflict) => conflict.newerSource === 'account');
     if (accountConflicts.length === 0) return;
@@ -779,7 +830,7 @@ export default function App() {
                 supabase, session.user.id, 'study_tips', nextTips, collectConflicts, signal,
               );
               return { syncedMaterials, syncedTips };
-            });
+            }, 7 * 60_000);
             nextMaterials = syncedCollections.syncedMaterials;
             nextTips = syncedCollections.syncedTips;
             if (cancelled) return;
@@ -847,10 +898,10 @@ export default function App() {
       const appliedConflicts: StudySyncConflict[] = [];
       const collectConflicts = collectAccountConflicts(appliedConflicts);
       try {
-        const [mergedMaterials, mergedTips] = await Promise.all([
-          syncStudyCollection(supabase, session.user.id, 'study_materials', materials, collectConflicts),
-          syncStudyCollection(supabase, session.user.id, 'study_tips', tips, collectConflicts),
-        ]);
+        const [mergedMaterials, mergedTips] = await withCloudSyncTimeout((signal) => Promise.all([
+          syncStudyCollection(supabase, session.user.id, 'study_materials', materials, collectConflicts, signal),
+          syncStudyCollection(supabase, session.user.id, 'study_tips', tips, collectConflicts, signal),
+        ]), 7 * 60_000);
         if (cancelled) return;
         setMaterials((current) => JSON.stringify(current) === JSON.stringify(mergedMaterials) ? current : mergedMaterials);
         setTips((current) => JSON.stringify(current) === JSON.stringify(mergedTips) ? current : mergedTips);
@@ -953,21 +1004,48 @@ export default function App() {
     } catch (error) {
       console.warn('Unable to save study timer state', error);
     }
-  }, [timerActive, timerMode, timerSecondsRemaining, completedPomodoros, pomodoroCountDate]);
+  }, [timerActive, timerMode, timerDeadline, timerSecondsRemaining, completedPomodoros, pomodoroCountDate]);
 
-  const notifyTimerComplete = (modeJustCompleted: 'focus' | 'break') => {
+  const notifyTimerComplete = (modeJustCompleted: 'focus' | 'break', completedDeadline: number) => {
     const title = modeJustCompleted === 'focus' ? 'Focus session complete!' : 'Break complete!';
     const body = modeJustCompleted === 'focus'
       ? 'Great work. Your break is starting now.'
       : 'Break finished. Ready for another focus session?';
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      try { new Notification(title, { body, tag: 'fachee-study-timer' }); } catch { /* Some embedded browsers block notifications. */ }
-    }
+    const wasScheduled = isAndroidApp() && (
+      scheduledTimerNotificationsRef.current.has(completedDeadline)
+      || readScheduledTimerDeadlines().includes(completedDeadline)
+    );
+    if (!wasScheduled) void showAppNotification(title, body, 'fachee-study-timer').catch((error) => {
+      console.warn('Could not display the study timer notification.', error);
+    });
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
       playChimeSound();
       try { confetti({ particleCount: 65, spread: 65, origin: { y: 0.7 } }); } catch { /* Visual effect is optional. */ }
     }
   };
+
+  useEffect(() => {
+    if (!timerActive || !isAndroidApp() || notificationPermission !== 'granted') return;
+    const deadline = timerDeadlineRef.current;
+    if (!deadline || deadline <= Date.now()) return;
+    const generation = timerNotificationGenerationRef.current;
+    void scheduleStudyTimerNotification(deadline, timerMode).then((id) => {
+      if (id === null) return;
+      if (generation !== timerNotificationGenerationRef.current
+        || deadline !== timerDeadlineRef.current
+        || !timerActive
+        || notificationPermission !== 'granted') {
+        void cancelStudyTimerNotifications([id]);
+        return;
+      }
+      scheduledTimerNotificationsRef.current.set(deadline, id);
+      try {
+        const deadlines = [...new Set([...readScheduledTimerDeadlines(), deadline])].slice(-100);
+        localStorage.setItem('fachee_study_timer_scheduled_deadlines', JSON.stringify(deadlines));
+        localStorage.removeItem('fachee_study_timer_scheduled_deadline');
+      } catch (error) { console.warn('Could not save timer notification state.', error); }
+    }).catch((error) => console.warn('Could not schedule the study timer notification.', error));
+  }, [timerActive, timerMode, timerDeadline, notificationPermission]);
 
   // Deadline-based timer engine: elapsed time is derived from the clock, not interval ticks.
   // This stays accurate when the browser throttles timers in a background tab.
@@ -978,7 +1056,7 @@ export default function App() {
       return;
     }
     if (!timerDeadlineRef.current) {
-      timerDeadlineRef.current = Date.now() + timerSecondsRemaining * 1000;
+      setTimerDeadline(Date.now() + timerSecondsRemaining * 1000);
     }
     const tick = () => {
       let deadline = timerDeadlineRef.current;
@@ -1001,12 +1079,12 @@ export default function App() {
 
       if (transitions > 0) {
         // Commit the new deadline before state updates so the same expiry cannot be counted twice.
-        timerDeadlineRef.current = deadline;
+        setTimerDeadline(deadline);
         setTimerMode(modeAfterTransitions);
         if (completedFocusSessions > 0) {
           setCompletedPomodoros((count) => count + completedFocusSessions);
         }
-        if (lastCompletedMode) notifyTimerComplete(lastCompletedMode);
+        if (lastCompletedMode) notifyTimerComplete(lastCompletedMode, deadline - (modeAfterTransitions === 'focus' ? 25 * 60 : 5 * 60) * 1000);
       }
       const remaining = Math.max(0, Math.ceil((deadline - now) / 1000));
       setTimerSecondsRemaining(remaining);
@@ -1042,38 +1120,33 @@ export default function App() {
 
   const handleToggleTimer = () => {
     if (timerActive) {
-      timerDeadlineRef.current = null;
+      cancelTimerAlarm(timerDeadlineRef.current);
+      setTimerDeadline(null);
       setTimerActive(false);
     } else {
-      timerDeadlineRef.current = Date.now() + timerSecondsRemaining * 1000;
+      setTimerDeadline(Date.now() + timerSecondsRemaining * 1000);
       setTimerActive(true);
     }
   };
 
   const handleResetTimer = () => {
+    cancelTimerAlarm(timerDeadlineRef.current);
     setTimerActive(false);
-    timerDeadlineRef.current = null;
+    setTimerDeadline(null);
     setTimerSecondsRemaining(timerMode === 'focus' ? 25 * 60 : 5 * 60);
   };
 
   const handleSetTimerMode = (mode: 'focus' | 'break') => {
+    cancelTimerAlarm(timerDeadlineRef.current);
     setTimerActive(false);
-    timerDeadlineRef.current = null;
+    setTimerDeadline(null);
     setTimerMode(mode);
     setTimerSecondsRemaining(mode === 'focus' ? 25 * 60 : 5 * 60);
   };
 
   const handleEnableTimerNotifications = async () => {
-    if (!('Notification' in window)) {
-      setNotificationPermission('unsupported');
-      return;
-    }
-    try {
-      const permission = await Notification.requestPermission();
-      setNotificationPermission(permission);
-    } catch {
-      setNotificationPermission(Notification.permission);
-    }
+    const permission = await requestAppNotificationPermission();
+    setNotificationPermission(permission);
   };
 
   // Material Handlers
@@ -1407,9 +1480,10 @@ export default function App() {
   };
 
   const handleStartTimerForMaterial = (material: ReadingMaterial) => {
+    cancelTimerAlarm(timerDeadlineRef.current);
     setTimerMode('focus');
     setTimerSecondsRemaining(25 * 60);
-    timerDeadlineRef.current = Date.now() + 25 * 60 * 1000;
+    setTimerDeadline(Date.now() + 25 * 60 * 1000);
     setTimerActive(true);
     setIsTimerModalOpen(true);
   };
@@ -1545,7 +1619,7 @@ export default function App() {
           supabase, session.user.id, 'study_tips', localTips ?? [], collectConflicts, signal,
         );
         return { mergedMaterials, mergedTips };
-      });
+      }, 7 * 60_000);
       setMaterials(mergedCollections.mergedMaterials);
       setTips(mergedCollections.mergedTips);
       setCloudReady(true);
@@ -1704,6 +1778,21 @@ export default function App() {
                   : updated;
                 handleSaveMaterial(savedMaterial);
                 setSelectedMaterialDetail(savedMaterial);
+              }}
+              onCacheAttachment={(materialId, attachmentId, downloaded) => {
+                const update = (current: ReadingMaterial | null): ReadingMaterial | null => {
+                  if (!current || current.id !== materialId) return current;
+                  let found = false;
+                  const replace = (files: FileAttachment[]) => files.map((file) => {
+                    if (file.id !== attachmentId) return file;
+                    found = true;
+                    return downloaded;
+                  });
+                  const next = { ...current, photos: replace(current.photos), shortVideos: replace(current.shortVideos), documents: replace(current.documents) };
+                  return found ? next : current;
+                };
+                setMaterials((current) => current.map((item) => update(item) ?? item));
+                setSelectedMaterialDetail(update);
               }}
             />
           </Suspense>
@@ -2490,6 +2579,8 @@ export default function App() {
             onResetTimer={handleResetTimer}
             onSetMode={handleSetTimerMode}
             notificationPermission={notificationPermission}
+            isNativeAndroid={isAndroidApp()}
+            onOpenNotificationSettings={() => void openAppNotificationSettings()}
             onEnableNotifications={handleEnableTimerNotifications}
           />
         </Suspense>
