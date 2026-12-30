@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ReadingMaterial, StudyTip } from '../types';
+import { uploadPersonalMaterialAttachments } from './personalMaterialFiles';
 
 type SyncItem = ReadingMaterial | StudyTip;
 type CollectionName = 'study_materials' | 'study_tips';
@@ -121,7 +122,7 @@ function withoutAttachmentData(item: SyncItem): SyncItem {
     const { voiceMessage: _voiceMessage, ...tip } = item;
     return tip;
   }
-  const strip = (attachments: ReadingMaterial['photos']) => attachments.map(({ dataUrl: _dataUrl, ...attachment }) => attachment);
+  const strip = (attachments: ReadingMaterial['photos']) => attachments.map(({ dataUrl, ...attachment }) => dataUrl && (dataUrl.startsWith('http://') || dataUrl.startsWith('https://')) ? { ...attachment, dataUrl } : attachment);
   return {
     ...item,
     photos: strip(item.photos),
@@ -209,6 +210,12 @@ async function syncStudyCollectionAttempt<T extends SyncItem>(
   retryCount = 0,
   priorConflicts: StudySyncConflict[] = [],
 ): Promise<T[]> {
+  if (collection === 'study_materials') {
+    localItems = await uploadPersonalMaterialAttachments(
+      client, userId, localItems as ReadingMaterial[],
+    ) as T[];
+  }
+
   const query = client
     .from(collection)
     .select('id,payload,updated_at,deleted_at')

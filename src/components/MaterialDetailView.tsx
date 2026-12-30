@@ -11,6 +11,8 @@ import { isPdfDocument } from '../utils/pdfHelper';
 import { getAttachmentFormat, isTextAttachment } from '../utils/documentFiles';
 import { formatAiError, getApiAuthHeaders, getApiUrl } from '../utils/api';
 import { buildStudySummaryRequestFields } from '../utils/studySummary';
+import { supabase } from '../lib/supabase';
+import { downloadPersonalMaterialAttachment } from '../utils/personalMaterialFiles';
 import confetti from 'canvas-confetti';
 import { DeleteMaterialDialog } from './DeleteMaterialDialog';
 import { FilterDropdown } from './FilterDropdown';
@@ -62,7 +64,7 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
   const [activeTab, setActiveTab] = useState<'docs' | 'photos' | 'videos' | 'notes'>('docs');
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<FileAttachment | null>(null);
-  const [selectedDocPreview, setSelectedDocPreview] = useState<FileAttachment | null>(material.documents[0] ?? null);
+  const [selectedDocPreview, setSelectedDocPreview] = useState<FileAttachment | null>(null);
   const [activeVideoLink, setActiveVideoLink] = useState<VideoLink | null>(
     material.videoLinks.length > 0 ? material.videoLinks[0] : null
   );
@@ -76,7 +78,6 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
       : null);
     setSelectedDocPreview((current) =>
       (current ? material.documents.find((document) => document.id === current.id) : undefined)
-      ?? material.documents[0]
       ?? null
     );
     setActiveVideoLink((current) =>
@@ -97,6 +98,7 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
   const [masteredTakeaways, setMasteredTakeaways] = useState<number[]>([]);
   const [copiedCode, setCopiedCode] = useState(false);
   const [downloadError, setDownloadError] = useState('');
+  const [downloadingAttachmentId, setDownloadingAttachmentId] = useState<string | null>(null);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [isOverflowMenuOpen, setIsOverflowMenuOpen] = useState(false);
@@ -181,27 +183,57 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
     }
   };
 
-  // Download attachment
+  const cacheDownloadedAttachment = (file: FileAttachment, downloaded: FileAttachment): FileAttachment => {
+    const updateFiles = (files: FileAttachment[]) =>
+      files.map((candidate) => candidate.id === file.id ? downloaded : candidate);
+    onUpdateMaterial({
+      ...material,
+      photos: updateFiles(material.photos),
+      shortVideos: updateFiles(material.shortVideos),
+      documents: updateFiles(material.documents),
+    });
+    return downloaded;
+  };
+
+  const ensureAttachmentAvailable = async (file: FileAttachment): Promise<FileAttachment | null> => {
+    if (file.dataUrl || (file.textContent && isTextAttachment(file))) return file;
+    if (!file.storage_path || !supabase) {
+      setDownloadError('The original file ' + file.name + ' has no downloadable cloud copy.');
+      return null;
+    }
+    if (downloadingAttachmentId) return null;
+    setDownloadError('');
+    setDownloadingAttachmentId(file.id);
+    try {
+      const downloaded = await downloadPersonalMaterialAttachment(supabase, file);
+      return cacheDownloadedAttachment(file, downloaded);
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : 'The file could not be downloaded.');
+      return null;
+    } finally {
+      setDownloadingAttachmentId(null);
+    }
+  };
+
+  // Download attachment, fetching and caching its private cloud copy when needed.
   const handleDownload = async (file: FileAttachment) => {
     setDownloadError('');
     let objectUrl: string | null = null;
     try {
-      let downloadUrl = file.dataUrl;
+      const availableFile = await ensureAttachmentAvailable(file);
+      if (!availableFile) return;
+      let downloadUrl = availableFile.dataUrl;
       if (downloadUrl?.startsWith('data:')) {
         const response = await fetch(downloadUrl);
         if (!response.ok) throw new Error('The original file could not be prepared for download.');
         objectUrl = URL.createObjectURL(await response.blob());
         downloadUrl = objectUrl;
-      } else if (!downloadUrl && file.textContent && isTextAttachment(file)) {
-        objectUrl = URL.createObjectURL(new Blob([file.textContent], { type: 'text/plain' }));
+      } else if (!downloadUrl && availableFile.textContent && isTextAttachment(availableFile)) {
+        objectUrl = URL.createObjectURL(new Blob([availableFile.textContent], { type: 'text/plain' }));
         downloadUrl = objectUrl;
       }
 
-      if (!downloadUrl) {
-        setDownloadError(`The original file "${file.name}" is not available on this device.`);
-        return;
-      }
-
+      if (!downloadUrl) throw new Error('The original file ' + file.name + ' is not available on this device.');
       const link = document.createElement('a');
       link.href = downloadUrl;
       link.download = file.name;
@@ -215,7 +247,6 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
       setDownloadError(error instanceof Error ? error.message : 'The file could not be downloaded.');
     }
   };
-
   // Quick progress update
   const handleStatusChange = (newStatus: ReadingStatus) => {
     const updated = {
@@ -240,10 +271,22 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
     }
   };
 
-  const handleOpenDocument = (file: FileAttachment) => {
+  const handleOpenDocument = async (file: FileAttachment) => {
+    const availableFile = await ensureAttachmentAvailable(file);
+    if (!availableFile) return;
     setActiveTab('docs');
-    setSelectedDocPreview(file);
+    setSelectedDocPreview(availableFile);
     setTimeout(() => documentReaderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+  };
+
+  const handleOpenPhoto = async (file: FileAttachment) => {
+    const availableFile = await ensureAttachmentAvailable(file);
+    if (availableFile) setSelectedPhoto(availableFile);
+  };
+
+  const handleSelectShortVideo = async (file: FileAttachment) => {
+    const availableFile = await ensureAttachmentAvailable(file);
+    if (availableFile) setActiveShortVideo(availableFile);
   };
 
   const handleAISummary = (file: FileAttachment) => {
@@ -412,6 +455,7 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
         </div>
       </header>
 
+      {downloadError && <p role="alert" className="fb-detail-error">{downloadError}</p>}
       <section className="fb-detail-hero">
         <div className="fb-detail-hero-main">
           <div className="min-w-0">
@@ -530,6 +574,8 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
               {material.documents.map((doc) => {
                 const isDocPdf = isPdfDocument(doc);
                 const isAvailableOffline = Boolean(doc.dataUrl || doc.textContent);
+                const canOpen = isAvailableOffline || Boolean(doc.storage_path);
+                const isDownloading = downloadingAttachmentId === doc.id;
                 const format = getAttachmentFormat(doc).toUpperCase();
                 return (
                   <article key={doc.id} className="fb-detail-file-card">
@@ -541,21 +587,21 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                       <span>{formatBytes(doc.sizeBytes)} · {format}</span>
                       <span className={`fb-detail-offline${isAvailableOffline ? '' : ' is-unavailable'}`}>
                         {isAvailableOffline ? <CircleCheck className="h-3.5 w-3.5" /> : null}
-                        {isAvailableOffline ? 'Offline' : 'Download to view'}
+                        {isAvailableOffline ? 'Offline' : doc.storage_path ? 'In private cloud; download to view' : 'Not available on this device'}
                       </span>
                     </div>
                     <div className="fb-detail-file-actions">
                       <button type="button" className="fb-detail-summary-button" onClick={() => void handleAISummary(doc)}>
                         <Sparkles className="h-3.5 w-3.5" /><span>AI Summary</span>
                       </button>
-                      <button type="button" className="fb-detail-open-button" onClick={() => handleOpenDocument(doc)}>
-                        Open
+                      <button type="button" className="fb-detail-open-button" onClick={() => void handleOpenDocument(doc)} disabled={!canOpen || Boolean(downloadingAttachmentId)} aria-busy={isDownloading}>
+                        {isDownloading ? 'Downloading...' : !isAvailableOffline && doc.storage_path ? 'Download & open' : 'Open'}
                       </button>
                       <button
                         type="button"
                         className="fb-detail-download-button"
                         onClick={() => void handleDownload(doc)}
-                        disabled={!doc.dataUrl && !(doc.textContent && isTextAttachment(doc))}
+                        disabled={Boolean(downloadingAttachmentId) || (!doc.dataUrl && !doc.storage_path && !(doc.textContent && isTextAttachment(doc)))}
                         title={`Download ${doc.name}`}
                         aria-label={`Download ${doc.name}`}
                       >
@@ -568,6 +614,7 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
             </div>
           )}
           {downloadError && <p role="alert" className="fb-detail-error">{downloadError}</p>}
+
           {selectedDocPreview && (
             <div className="fb-detail-reader" ref={documentReaderRef}>
               <Suspense fallback={<div role="status" className="fb-detail-reader-loading">Loading document reader...</div>}>
@@ -578,6 +625,9 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                 />
               </Suspense>
             </div>
+          )}
+          {!selectedDocPreview && (
+            <p className="fb-detail-reader-loading">Choose Open on a file to download it from your private cloud and view it here.</p>
           )}
         </section>
       )}
@@ -613,15 +663,17 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                 <button
                   type="button"
                   key={photo.id}
-                  onClick={() => setSelectedPhoto(photo)}
+                  onClick={() => void handleOpenPhoto(photo)}
                   aria-label={`View photo ${photo.name}`}
                   className="fb-detail-photo-card group relative aspect-video w-full cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 text-left transition-all hover:shadow-md"
                 >
-                  <img
-                    src={photo.dataUrl}
-                    alt={photo.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
+                  {photo.dataUrl ? (
+                    <img src={photo.dataUrl} alt={photo.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                  ) : (
+                    <span className="flex h-full flex-col items-center justify-center gap-2 text-sm font-semibold text-slate-600">
+                      {downloadingAttachmentId === photo.id ? <><LoaderCircle className="h-5 w-5 animate-spin" />Downloading photo...</> : <><Download className="h-5 w-5" />{photo.storage_path ? 'Download to view' : 'Photo unavailable'}</>}
+                    </span>
+                  )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-3">
                     <p className="text-xs font-bold text-white truncate">{photo.name}</p>
                     <p className="text-[10px] text-slate-300 font-mono">{formatBytes(photo.sizeBytes)}</p>
@@ -811,7 +863,7 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                       type="button"
                       className="fb-detail-media-choice-select"
                       aria-pressed={activeShortVideo?.id === sv.id}
-                      onClick={() => setActiveShortVideo(sv)}
+                      onClick={() => void handleSelectShortVideo(sv)}
                     >
                       <span className="fb-detail-video-icon"><Video className="h-4 w-4" /></span>
                       <span className="fb-detail-video-copy">
@@ -858,7 +910,9 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-400">Select a short video to play</p>
+                  <>
+                  {activeShortVideo?.storage_path ? <button type="button" className="fb-detail-open-button" onClick={() => void handleSelectShortVideo(activeShortVideo)} disabled={Boolean(downloadingAttachmentId)}>{downloadingAttachmentId === activeShortVideo.id ? 'Downloading...' : 'Download video to play'}</button> : <p className="text-xs text-slate-400">Select a short video to play</p>}
+                  </>
                 )}
               </div>
             </div>
