@@ -15,7 +15,7 @@ if (!apiKey) {
   console.error("GEMINI_API_KEY is not set (.env / .env.local).");
   process.exit(1);
 }
-console.log(`key prefix=${apiKey.slice(0, 6)} length=${apiKey.length}`);
+console.log("GEMINI_API_KEY is configured.");
 
 const BASE = "https://generativelanguage.googleapis.com/v1beta";
 
