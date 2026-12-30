@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { getAppNotificationPermission, isAndroidApp, requestAppNotificationPermission, showAppNotification, openAppNotificationSettings } from './utils/notifications';
 import { ReadingMaterial, StudyTip, ReadingStatus, StudentProfile, UserStats, Badge, UserGamification } from './types';
 
 /** Optional counter increments applied alongside an XP award. */
@@ -567,9 +568,27 @@ export default function App() {
   const [pomodoroCountDate, setPomodoroCountDate] = useState(() => localDateKey());
   const timerIntervalRef = useRef<number | null>(null);
   const timerDeadlineRef = useRef<number | null>(initialTimer?.deadline ?? null);
-  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>(() =>
-    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'prompt' | 'unsupported'>(() =>
+    Capacitor.isNativePlatform() ? 'prompt' : typeof window !== 'undefined' && 'Notification' in window ? (Notification.permission === 'default' ? 'prompt' : Notification.permission) : 'unsupported'
   );
+  useEffect(() => {
+    let isActive = true;
+    let appStateListener: Awaited<ReturnType<typeof CapacitorApp.addListener>> | undefined;
+    const refreshNotificationPermission = async () => {
+      const permission = await getAppNotificationPermission();
+      if (isActive) setNotificationPermission(permission);
+    };
+    void refreshNotificationPermission();
+    if (Capacitor.isNativePlatform()) {
+      void CapacitorApp.addListener('appStateChange', ({ isActive: appIsActive }) => {
+        if (appIsActive) void refreshNotificationPermission();
+      }).then((listener) => {
+        if (isActive) appStateListener = listener;
+        else void listener.remove();
+      }).catch((error) => console.error("Could not observe notification settings changes.", error));
+    }
+    return () => { isActive = false; void appStateListener?.remove(); };
+  }, []);
   const showSyncUndoNotice = useCallback((conflicts: StudySyncConflict[], userId: string) => {
     const accountConflicts = conflicts.filter((conflict) => conflict.newerSource === 'account');
     if (accountConflicts.length === 0) return;
@@ -960,9 +979,9 @@ export default function App() {
     const body = modeJustCompleted === 'focus'
       ? 'Great work. Your break is starting now.'
       : 'Break finished. Ready for another focus session?';
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      try { new Notification(title, { body, tag: 'fachee-study-timer' }); } catch { /* Some embedded browsers block notifications. */ }
-    }
+    void showAppNotification(title, body, 'fachee-study-timer').catch((error) => {
+      console.warn('Could not display the study timer notification.', error);
+    });
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
       playChimeSound();
       try { confetti({ particleCount: 65, spread: 65, origin: { y: 0.7 } }); } catch { /* Visual effect is optional. */ }
@@ -1064,16 +1083,8 @@ export default function App() {
   };
 
   const handleEnableTimerNotifications = async () => {
-    if (!('Notification' in window)) {
-      setNotificationPermission('unsupported');
-      return;
-    }
-    try {
-      const permission = await Notification.requestPermission();
-      setNotificationPermission(permission);
-    } catch {
-      setNotificationPermission(Notification.permission);
-    }
+    const permission = await requestAppNotificationPermission();
+    setNotificationPermission(permission);
   };
 
   // Material Handlers
@@ -2490,6 +2501,8 @@ export default function App() {
             onResetTimer={handleResetTimer}
             onSetMode={handleSetTimerMode}
             notificationPermission={notificationPermission}
+            isNativeAndroid={isAndroidApp()}
+            onOpenNotificationSettings={() => void openAppNotificationSettings()}
             onEnableNotifications={handleEnableTimerNotifications}
           />
         </Suspense>

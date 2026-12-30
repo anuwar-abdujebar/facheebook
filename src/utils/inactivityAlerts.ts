@@ -1,3 +1,4 @@
+import { showAppNotification } from './notifications';
 import { ReadingMaterial } from '../types';
 
 export interface InactivityAlertItem {
@@ -87,33 +88,13 @@ export function formatInactiveTime(days: number, hours: number): string {
 }
 
 /**
- * Trigger HTML5 browser notification if permitted.
+ * Show a local app or browser notification when permission is already granted.
  */
 export async function sendDesktopAlert(title: string, body: string): Promise<boolean> {
-  if (!('Notification' in window)) {
+  try {
+    return await showAppNotification(title, body);
+  } catch (error) {
+    console.warn('Desktop notification failed:', error);
     return false;
   }
-
-  try {
-    if (Notification.permission === 'granted') {
-      new Notification(title, {
-        body,
-        icon: '/favicon.ico',
-      });
-      return true;
-    } else if (Notification.permission !== 'denied') {
-      const permission = await Notification.requestPermission();
-      if (permission === 'granted') {
-        new Notification(title, {
-          body,
-          icon: '/favicon.ico',
-        });
-        return true;
-      }
-    }
-  } catch (err) {
-    console.warn('Desktop notification failed:', err);
-  }
-
-  return false;
 }

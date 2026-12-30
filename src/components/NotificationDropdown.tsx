@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { ReadingMaterial, ReadingStatus } from '../types';
 import { InactivityAlertItem, sendDesktopAlert } from '../utils/inactivityAlerts';
+import { App as CapacitorApp } from '@capacitor/app';
+import { getAppNotificationPermission, isAndroidApp, openAppNotificationSettings, requestAppNotificationPermission, type AppNotificationPermission } from '../utils/notifications';
 
 interface NotificationDropdownProps {
   alerts: InactivityAlertItem[];
@@ -31,10 +33,28 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [hasRequestedPermission, setHasRequestedPermission] = useState(false);
-  const [desktopEnabled, setDesktopEnabled] = useState(
-    typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
-  );
+  const [notificationPermission, setNotificationPermission] = useState<AppNotificationPermission>('prompt');
+  const [desktopEnabled, setDesktopEnabled] = useState(false);
+  useEffect(() => {
+    let isActive = true;
+    let appStateListener: Awaited<ReturnType<typeof CapacitorApp.addListener>> | undefined;
+    const refreshPermission = async () => {
+      const permission = await getAppNotificationPermission();
+      if (!isActive) return;
+      setNotificationPermission(permission);
+      setDesktopEnabled(permission === 'granted');
+    };
+    void refreshPermission();
+    if (isAndroidApp()) {
+      void CapacitorApp.addListener('appStateChange', ({ isActive: appIsActive }) => {
+        if (appIsActive) void refreshPermission();
+      }).then((listener) => {
+        if (isActive) appStateListener = listener;
+        else void listener.remove();
+      }).catch((error) => console.error("Could not observe notification settings changes.", error));
+    }
+    return () => { isActive = false; void appStateListener?.remove(); };
+  }, []);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown when clicking outside
@@ -64,15 +84,11 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
   }, [isOpen, showSettings]);
 
   const handleEnableDesktopAlerts = async () => {
-    if (!('Notification' in window)) {
-      alert('Desktop notifications are not supported in this browser window.');
-      return;
-    }
-    const permission = await Notification.requestPermission();
-    setHasRequestedPermission(true);
+    const permission = await requestAppNotificationPermission();
+    setNotificationPermission(permission);
+    setDesktopEnabled(permission === 'granted');
     if (permission === 'granted') {
-      setDesktopEnabled(true);
-      sendDesktopAlert(
+      await sendDesktopAlert(
         'FacheeBook review alerts enabled!',
         `You will be notified when reading materials have been inactive for ${thresholdDays} days.`
       );
@@ -178,18 +194,23 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
               {/* Desktop notification trigger */}
               <div className="mt-3 pt-2.5 border-t border-indigo-200/60 flex items-center justify-between">
                 <span className="text-[11px] text-indigo-900 font-medium">
-                  Browser Notifications:
+                  {isAndroidApp() ? 'App Notifications:' : 'Browser Notifications:'}
                 </span>
                 {desktopEnabled ? (
                   <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
                     <ShieldCheck className="w-3.5 h-3.5" />
                     Enabled
                   </span>
+                ) : notificationPermission === 'denied' && isAndroidApp() ? (
+                  <button onClick={() => void openAppNotificationSettings()} className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-white px-2 py-0.5 rounded-md border border-indigo-200 hover:bg-indigo-50 transition-colors">
+                    Open settings
+                  </button>
+                ) : notificationPermission === 'denied' ? (
+                  <span className='text-[11px] text-slate-500'>Blocked in browser settings</span>
+                ) : notificationPermission === 'unsupported' ? (
+                  <span className="text-[11px] text-slate-500">Unavailable</span>
                 ) : (
-                  <button
-                    onClick={handleEnableDesktopAlerts}
-                    className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-white px-2 py-0.5 rounded-md border border-indigo-200 hover:bg-indigo-50 transition-colors"
-                  >
+                  <button onClick={() => void handleEnableDesktopAlerts()} className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 bg-white px-2 py-0.5 rounded-md border border-indigo-200 hover:bg-indigo-50 transition-colors">
                     Turn On
                   </button>
                 )}
