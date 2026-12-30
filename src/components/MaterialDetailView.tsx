@@ -35,6 +35,7 @@ interface MaterialDetailViewProps {
   onStartStudy: (material: ReadingMaterial) => void;
   onOpenQuiz?: (material: ReadingMaterial) => void;
   onUpdateMaterial: (updated: ReadingMaterial) => void;
+  onCacheAttachment: (materialId: string, attachmentId: string, downloaded: FileAttachment) => void;
 }
 
 interface MaterialSummary {
@@ -60,6 +61,7 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
   onStartStudy,
   onOpenQuiz,
   onUpdateMaterial,
+  onCacheAttachment,
 }) => {
   const [activeTab, setActiveTab] = useState<'docs' | 'photos' | 'videos' | 'notes'>('docs');
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
@@ -184,19 +186,13 @@ export const MaterialDetailView: React.FC<MaterialDetailViewProps> = ({
   };
 
   const cacheDownloadedAttachment = (file: FileAttachment, downloaded: FileAttachment): FileAttachment => {
-    const updateFiles = (files: FileAttachment[]) =>
-      files.map((candidate) => candidate.id === file.id ? downloaded : candidate);
-    onUpdateMaterial({
-      ...material,
-      photos: updateFiles(material.photos),
-      shortVideos: updateFiles(material.shortVideos),
-      documents: updateFiles(material.documents),
-    });
+    onCacheAttachment(material.id, file.id, downloaded);
     return downloaded;
   };
 
   const ensureAttachmentAvailable = async (file: FileAttachment): Promise<FileAttachment | null> => {
-    if (file.dataUrl || (file.textContent && isTextAttachment(file))) return file;
+    const format = getAttachmentFormat(file);
+    if (file.dataUrl || (file.textContent && (isTextAttachment(file) || format === 'pdf' || format === 'docx'))) return file;
     if (!file.storage_path || !supabase) {
       setDownloadError('The original file ' + file.name + ' has no downloadable cloud copy.');
       return null;

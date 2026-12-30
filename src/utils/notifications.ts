@@ -66,7 +66,6 @@ export async function showAppNotification(title: string, body: string, tag?: str
         id,
         title,
         body,
-        schedule: { at: new Date(Date.now() + 1_000) },
         autoCancel: true,
         isExactNotification: false,
       }],
@@ -76,4 +75,25 @@ export async function showAppNotification(title: string, body: string, tag?: str
   if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') return false;
   new Notification(title, { body, ...(tag ? { tag } : {}) });
   return true;
+}
+
+export async function scheduleStudyTimerNotification(deadline: number, mode: 'focus' | 'break'): Promise<number | null> {
+  if (!isAndroidApp() || deadline <= Date.now()) return null;
+  const { display } = await LocalNotifications.checkPermissions();
+  if (display !== 'granted') return null;
+  const id = Math.max(1, Math.floor(deadline % 2_147_483_647));
+  await LocalNotifications.schedule({ notifications: [{
+    id,
+    title: mode === 'focus' ? 'Focus session complete!' : 'Break complete!',
+    body: mode === 'focus' ? 'Great work. Your break is starting now.' : 'Break finished. Ready for another focus session?',
+    schedule: { at: new Date(deadline) },
+    autoCancel: true,
+    isExactNotification: false,
+  }] });
+  return id;
+}
+
+export async function cancelStudyTimerNotifications(ids: number[]): Promise<void> {
+  if (!isAndroidApp() || ids.length === 0) return;
+  await LocalNotifications.cancel({ notifications: ids.map((id) => ({ id })) });
 }

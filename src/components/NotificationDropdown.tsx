@@ -55,6 +55,24 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
     }
     return () => { isActive = false; void appStateListener?.remove(); };
   }, []);
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    const refresh = async () => {
+      const permission = await getAppNotificationPermission();
+      if (!active) return;
+      setNotificationPermission(permission);
+      setDesktopEnabled(permission === 'granted');
+    };
+    void refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [isOpen]);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown when clicking outside

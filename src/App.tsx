@@ -1,8 +1,8 @@
 import React, { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { getAppNotificationPermission, isAndroidApp, requestAppNotificationPermission, showAppNotification, openAppNotificationSettings } from './utils/notifications';
-import { ReadingMaterial, StudyTip, ReadingStatus, StudentProfile, UserStats, Badge, UserGamification } from './types';
+import { cancelStudyTimerNotifications, getAppNotificationPermission, isAndroidApp, requestAppNotificationPermission, scheduleStudyTimerNotification, showAppNotification, openAppNotificationSettings } from './utils/notifications';
+import { FileAttachment, ReadingMaterial, StudyTip, ReadingStatus, StudentProfile, UserStats, Badge, UserGamification } from './types';
 
 /** Optional counter increments applied alongside an XP award. */
 interface GamificationStatDelta {
@@ -92,13 +92,13 @@ const StudyRoadmap = lazy(() => import('./components/StudyRoadmap').then((module
 const StudentRegistrationModal = lazy(() => import('./components/StudentRegistrationModal').then((module) => ({ default: module.StudentRegistrationModal })));
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((module) => ({ default: module.SettingsModal })));
 
-async function withCloudSyncTimeout<T>(sync: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withCloudSyncTimeout<T>(sync: (signal: AbortSignal) => Promise<T>, timeoutMs = 15_000): Promise<T> {
   const controller = new AbortController();
   let timedOut = false;
   const timeout = window.setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 15_000);
+  }, timeoutMs);
   try {
     return await sync(controller.signal);
   } catch (error) {
@@ -568,6 +568,7 @@ export default function App() {
   const [pomodoroCountDate, setPomodoroCountDate] = useState(() => localDateKey());
   const timerIntervalRef = useRef<number | null>(null);
   const timerDeadlineRef = useRef<number | null>(initialTimer?.deadline ?? null);
+  const scheduledTimerNotificationRef = useRef<{ deadline: number; id: number } | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'prompt' | 'unsupported'>(() =>
     Capacitor.isNativePlatform() ? 'prompt' : typeof window !== 'undefined' && 'Notification' in window ? (Notification.permission === 'default' ? 'prompt' : Notification.permission) : 'unsupported'
   );
@@ -798,7 +799,7 @@ export default function App() {
                 supabase, session.user.id, 'study_tips', nextTips, collectConflicts, signal,
               );
               return { syncedMaterials, syncedTips };
-            });
+            }, 5 * 60_000);
             nextMaterials = syncedCollections.syncedMaterials;
             nextTips = syncedCollections.syncedTips;
             if (cancelled) return;
@@ -866,10 +867,10 @@ export default function App() {
       const appliedConflicts: StudySyncConflict[] = [];
       const collectConflicts = collectAccountConflicts(appliedConflicts);
       try {
-        const [mergedMaterials, mergedTips] = await Promise.all([
-          syncStudyCollection(supabase, session.user.id, 'study_materials', materials, collectConflicts),
-          syncStudyCollection(supabase, session.user.id, 'study_tips', tips, collectConflicts),
-        ]);
+        const [mergedMaterials, mergedTips] = await withCloudSyncTimeout((signal) => Promise.all([
+          syncStudyCollection(supabase, session.user.id, 'study_materials', materials, collectConflicts, signal),
+          syncStudyCollection(supabase, session.user.id, 'study_tips', tips, collectConflicts, signal),
+        ]), 5 * 60_000);
         if (cancelled) return;
         setMaterials((current) => JSON.stringify(current) === JSON.stringify(mergedMaterials) ? current : mergedMaterials);
         setTips((current) => JSON.stringify(current) === JSON.stringify(mergedTips) ? current : mergedTips);
@@ -974,12 +975,21 @@ export default function App() {
     }
   }, [timerActive, timerMode, timerSecondsRemaining, completedPomodoros, pomodoroCountDate]);
 
-  const notifyTimerComplete = (modeJustCompleted: 'focus' | 'break') => {
+  const notifyTimerComplete = (modeJustCompleted: 'focus' | 'break', completedDeadline: number) => {
     const title = modeJustCompleted === 'focus' ? 'Focus session complete!' : 'Break complete!';
     const body = modeJustCompleted === 'focus'
       ? 'Great work. Your break is starting now.'
       : 'Break finished. Ready for another focus session?';
-    void showAppNotification(title, body, 'fachee-study-timer').catch((error) => {
+    let scheduledDeadline = scheduledTimerNotificationRef.current?.deadline ?? null;
+    if (isAndroidApp() && scheduledDeadline === null) {
+      try { scheduledDeadline = Number(localStorage.getItem('fachee_study_timer_scheduled_deadline')); } catch { /* Best-effort duplicate suppression after app restart. */ }
+    }
+    const wasScheduled = scheduledDeadline === completedDeadline;
+    if (wasScheduled) {
+      scheduledTimerNotificationRef.current = null;
+      try { localStorage.removeItem('fachee_study_timer_scheduled_deadline'); } catch { /* Notification still displayed by Android. */ }
+    }
+    else void showAppNotification(title, body, 'fachee-study-timer').catch((error) => {
       console.warn('Could not display the study timer notification.', error);
     });
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -987,6 +997,31 @@ export default function App() {
       try { confetti({ particleCount: 65, spread: 65, origin: { y: 0.7 } }); } catch { /* Visual effect is optional. */ }
     }
   };
+
+  useEffect(() => {
+    if (!timerActive || !isAndroidApp()) return;
+    const deadline = timerDeadlineRef.current;
+    if (!deadline || deadline <= Date.now()) return;
+    let cancelled = false;
+    let scheduledId: number | null = null;
+    void scheduleStudyTimerNotification(deadline, timerMode).then((id) => {
+      scheduledId = id;
+      if (id === null) return;
+      if (cancelled) return cancelStudyTimerNotifications([id]);
+      scheduledTimerNotificationRef.current = { deadline, id };
+      try { localStorage.setItem('fachee_study_timer_scheduled_deadline', String(deadline)); } catch (error) { console.warn('Could not save timer notification state.', error); }
+    }).catch((error) => console.warn('Could not schedule the study timer notification.', error));
+    return () => {
+      cancelled = true;
+      if (scheduledId !== null) {
+        if (scheduledTimerNotificationRef.current?.id === scheduledId) {
+          scheduledTimerNotificationRef.current = null;
+          try { localStorage.removeItem('fachee_study_timer_scheduled_deadline'); } catch { /* Cancellation still proceeds. */ }
+        }
+        void cancelStudyTimerNotifications([scheduledId]).catch((error) => console.warn('Could not cancel the study timer notification.', error));
+      }
+    };
+  }, [timerActive, timerMode]);
 
   // Deadline-based timer engine: elapsed time is derived from the clock, not interval ticks.
   // This stays accurate when the browser throttles timers in a background tab.
@@ -1025,7 +1060,7 @@ export default function App() {
         if (completedFocusSessions > 0) {
           setCompletedPomodoros((count) => count + completedFocusSessions);
         }
-        if (lastCompletedMode) notifyTimerComplete(lastCompletedMode);
+        if (lastCompletedMode) notifyTimerComplete(lastCompletedMode, deadline - (modeAfterTransitions === 'focus' ? 25 * 60 : 5 * 60) * 1000);
       }
       const remaining = Math.max(0, Math.ceil((deadline - now) / 1000));
       setTimerSecondsRemaining(remaining);
@@ -1556,7 +1591,7 @@ export default function App() {
           supabase, session.user.id, 'study_tips', localTips ?? [], collectConflicts, signal,
         );
         return { mergedMaterials, mergedTips };
-      });
+      }, 5 * 60_000);
       setMaterials(mergedCollections.mergedMaterials);
       setTips(mergedCollections.mergedTips);
       setCloudReady(true);
@@ -1715,6 +1750,21 @@ export default function App() {
                   : updated;
                 handleSaveMaterial(savedMaterial);
                 setSelectedMaterialDetail(savedMaterial);
+              }}
+              onCacheAttachment={(materialId, attachmentId, downloaded) => {
+                const update = (current: ReadingMaterial | null): ReadingMaterial | null => {
+                  if (!current || current.id !== materialId) return current;
+                  let found = false;
+                  const replace = (files: FileAttachment[]) => files.map((file) => {
+                    if (file.id !== attachmentId) return file;
+                    found = true;
+                    return downloaded;
+                  });
+                  const next = { ...current, photos: replace(current.photos), shortVideos: replace(current.shortVideos), documents: replace(current.documents) };
+                  return found ? next : current;
+                };
+                setMaterials((current) => current.map((item) => update(item) ?? item));
+                setSelectedMaterialDetail(update);
               }}
             />
           </Suspense>
