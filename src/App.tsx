@@ -830,7 +830,7 @@ export default function App() {
                 supabase, session.user.id, 'study_tips', nextTips, collectConflicts, signal,
               );
               return { syncedMaterials, syncedTips };
-            }, 5 * 60_000);
+            }, 7 * 60_000);
             nextMaterials = syncedCollections.syncedMaterials;
             nextTips = syncedCollections.syncedTips;
             if (cancelled) return;
@@ -901,7 +901,7 @@ export default function App() {
         const [mergedMaterials, mergedTips] = await withCloudSyncTimeout((signal) => Promise.all([
           syncStudyCollection(supabase, session.user.id, 'study_materials', materials, collectConflicts, signal),
           syncStudyCollection(supabase, session.user.id, 'study_tips', tips, collectConflicts, signal),
-        ]), 5 * 60_000);
+        ]), 7 * 60_000);
         if (cancelled) return;
         setMaterials((current) => JSON.stringify(current) === JSON.stringify(mergedMaterials) ? current : mergedMaterials);
         setTips((current) => JSON.stringify(current) === JSON.stringify(mergedTips) ? current : mergedTips);
@@ -1619,7 +1619,7 @@ export default function App() {
           supabase, session.user.id, 'study_tips', localTips ?? [], collectConflicts, signal,
         );
         return { mergedMaterials, mergedTips };
-      }, 5 * 60_000);
+      }, 7 * 60_000);
       setMaterials(mergedCollections.mergedMaterials);
       setTips(mergedCollections.mergedTips);
       setCloudReady(true);

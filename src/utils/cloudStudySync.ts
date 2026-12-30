@@ -43,6 +43,16 @@ function cloudRowMatches(cloud: CloudRow | undefined, desired: CloudUpsert): boo
 }
 
 const MAX_CONCURRENT_WRITES = 8;
+const METADATA_SYNC_TIMEOUT_MS = 15_000;
+
+function withBoundedSignal(parent: AbortSignal | undefined, timeoutMs: number, message: string): AbortSignal {
+  const controller = new AbortController();
+  const abortFromParent = () => controller.abort(parent?.reason ?? new DOMException('Aborted', 'AbortError'));
+  if (parent?.aborted) abortFromParent();
+  else parent?.addEventListener('abort', abortFromParent, { once: true });
+  setTimeout(() => controller.abort(new DOMException(message, 'TimeoutError')), timeoutMs);
+  return controller.signal;
+}
 
 async function writeRowsWithOptimisticConcurrency(
   client: SupabaseClient,
@@ -233,11 +243,13 @@ async function syncStudyCollectionAttempt<T extends SyncItem>(
   retryCount = 0,
   priorConflicts: StudySyncConflict[] = [],
 ): Promise<T[]> {
+  const parentSignal = signal;
   if (collection === 'study_materials') {
     localItems = await uploadPersonalMaterialAttachments(
       client, userId, localItems as ReadingMaterial[], signal,
     ) as T[];
   }
+  signal = withBoundedSignal(parentSignal, METADATA_SYNC_TIMEOUT_MS, 'Cloud metadata sync exceeded its fifteen-second limit.');
 
   const query = client
     .from(collection)
@@ -343,7 +355,7 @@ async function syncStudyCollectionAttempt<T extends SyncItem>(
     // Re-enter with the latest remote rows so timestamp-based conflict resolution
     // chooses a winner before another conditional write is attempted.
     return syncStudyCollectionAttempt(
-      client, userId, collection, localItems, confirmAppliedConflicts, signal, retryCount + 1, conflicts,
+      client, userId, collection, localItems, confirmAppliedConflicts, parentSignal, retryCount + 1, conflicts,
     );
   }
   for (const row of upserts) expectedRows.set(row.id, row);
@@ -392,7 +404,8 @@ async function syncStudyCollectionAttempt<T extends SyncItem>(
       .filter((row) => !row.deleted_at)
       .flatMap((row) => pathsIn(row.payload)));
     for (const item of merged) for (const path of pathsIn(item)) livePaths.add(path);
-    await removeUnreferencedPersonalMaterialFiles(client, userId, previousPaths, livePaths, signal);
+    const cleanupSignal = withBoundedSignal(parentSignal, METADATA_SYNC_TIMEOUT_MS, 'Personal-file cleanup exceeded its fifteen-second limit.');
+    await removeUnreferencedPersonalMaterialFiles(client, userId, previousPaths, livePaths, cleanupSignal);
   }
   try {
     localStorage.setItem(`fachee_sync_tombstones_${userId}_${collection}`, JSON.stringify(tombstones));

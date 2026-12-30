@@ -3,12 +3,14 @@ import type { FileAttachment, ReadingMaterial } from '../types';
 
 export const PERSONAL_MATERIALS_BUCKET = 'personal-study-files';
 export const PERSONAL_MATERIAL_MAX_BYTES = 30 * 1024 * 1024;
+export const PERSONAL_MATERIAL_UPLOAD_TIMEOUT_MS = 5 * 60_000;
 const attachmentArrays = ['photos', 'shortVideos', 'documents'] as const;
 const completedUploads = new Map<string, Promise<string | null>>();
 const UPLOAD_CACHE_TTL_MS = 10 * 60_000;
 
 function objectPath(userId: string, materialId: string, attachmentId: string): string {
-  return [userId, materialId, attachmentId].map((segment) => encodeURIComponent(segment)).join('/');
+  const nonce = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return [userId, materialId, attachmentId, nonce].map((segment) => encodeURIComponent(segment)).join('/');
 }
 
 function pathBelongsToUser(path: string, userId: string): boolean {
@@ -27,6 +29,28 @@ function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
+function createBoundedSignal(parent: AbortSignal | undefined, timeoutMs: number, message: string) {
+  const controller = new AbortController();
+  const abortFromParent = () => controller.abort(parent?.reason ?? new DOMException('Aborted', 'AbortError'));
+  if (parent?.aborted) abortFromParent();
+  else parent?.addEventListener('abort', abortFromParent, { once: true });
+  const timeout = setTimeout(() => controller.abort(new DOMException(message, 'TimeoutError')), timeoutMs);
+  return {
+    signal: controller.signal,
+    dispose: () => {
+      clearTimeout(timeout);
+      parent?.removeEventListener('abort', abortFromParent);
+    },
+  };
+}
+
+async function isRetiredPath(client: SupabaseClient, path: string, signal?: AbortSignal): Promise<boolean> {
+  const query = client.rpc('is_personal_material_file_retired', { p_path: path });
+  const { data, error } = await raceAbort(Promise.resolve(signal ? query.abortSignal(signal) : query), signal);
+  if (error) throw new Error('Could not check whether a personal study file is scheduled for removal: ' + error.message);
+  return data === true;
+}
+
 async function uploadAttachment(
   client: SupabaseClient,
   userId: string,
@@ -41,11 +65,14 @@ async function uploadAttachment(
   const key = `${userId}:${materialId}:${attachment.id}:${attachment.dataUrl}`;
 
   if (ownedPath) {
-    const { data: exists, error } = await raceAbort(
-      client.storage.from(PERSONAL_MATERIALS_BUCKET).exists(ownedPath), signal,
-    );
-    if (error && exists) throw new Error('Could not check ' + attachment.name + ' in private cloud storage: ' + error.message);
-    if (exists) return attachment;
+    const retired = await isRetiredPath(client, ownedPath, signal);
+    if (!retired) {
+      const { data: exists, error } = await raceAbort(
+        client.storage.from(PERSONAL_MATERIALS_BUCKET).exists(ownedPath), signal,
+      );
+      if (error && exists) throw new Error('Could not check ' + attachment.name + ' in private cloud storage: ' + error.message);
+      if (exists) return attachment;
+    }
     completedUploads.delete(key);
   }
   if (!canUpload) {
@@ -57,11 +84,14 @@ async function uploadAttachment(
     const cachedPath = await raceAbort(upload, signal);
     if (cachedPath === null) return { ...attachment, storage_path: undefined };
     if (cachedPath) {
-      const { data: exists, error } = await raceAbort(
-        client.storage.from(PERSONAL_MATERIALS_BUCKET).exists(cachedPath), signal,
-      );
-      if (error && exists) throw new Error('Could not check ' + attachment.name + ' in private cloud storage: ' + error.message);
-      if (exists) return { ...attachment, storage_path: cachedPath };
+      const retired = await isRetiredPath(client, cachedPath, signal);
+      if (!retired) {
+        const { data: exists, error } = await raceAbort(
+          client.storage.from(PERSONAL_MATERIALS_BUCKET).exists(cachedPath), signal,
+        );
+        if (error && exists) throw new Error('Could not check ' + attachment.name + ' in private cloud storage: ' + error.message);
+        if (exists) return { ...attachment, storage_path: cachedPath };
+      }
     }
     if (completedUploads.get(key) === upload) completedUploads.delete(key);
     upload = undefined;
@@ -95,13 +125,22 @@ export async function uploadPersonalMaterialAttachments(
   materials: ReadingMaterial[],
   signal?: AbortSignal,
 ): Promise<ReadingMaterial[]> {
-  return Promise.all(materials.map(async (material) => {
-    const attachments = await Promise.all(attachmentArrays.map(async (key) => {
-      const files = material[key];
-      return Promise.all(files.map((file) => uploadAttachment(client, userId, material.id, file, signal)));
+  const uploadDeadline = createBoundedSignal(
+    signal,
+    PERSONAL_MATERIAL_UPLOAD_TIMEOUT_MS,
+    'Personal study file upload exceeded its five-minute limit.',
+  );
+  try {
+    return await Promise.all(materials.map(async (material) => {
+      const attachments = await Promise.all(attachmentArrays.map(async (key) => {
+        const files = material[key];
+        return Promise.all(files.map((file) => uploadAttachment(client, userId, material.id, file, uploadDeadline.signal)));
+      }));
+      return { ...material, photos: attachments[0], shortVideos: attachments[1], documents: attachments[2] };
     }));
-    return { ...material, photos: attachments[0], shortVideos: attachments[1], documents: attachments[2] };
-  }));
+  } finally {
+    uploadDeadline.dispose();
+  }
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -157,36 +196,31 @@ export async function removeUnreferencedPersonalMaterialFiles(
   };
   for (const path of livePaths) byPath.delete(path);
   persistPending();
-  const dueBeforeVerification = [...byPath.values()].filter((entry) => entry.notBefore <= Date.now() && entry.path.startsWith(ownerPrefix));
-  const verifiedLivePaths = new Set(livePaths);
-  if (dueBeforeVerification.length) {
-    let data: Array<{ payload: unknown; deleted_at: string | null }> | null = null;
-    let error: { message: string } | null = null;
+  const dueBeforeClaim = [...byPath.values()].filter((entry) => entry.notBefore <= Date.now() && entry.path.startsWith(ownerPrefix));
+  let claimedPaths: string[] = [];
+  if (dueBeforeClaim.length) {
     try {
-      const query = client.from('study_materials').select('payload,deleted_at').eq('user_id', userId);
-      const result = await raceAbort(Promise.resolve(signal ? query.abortSignal(signal) : query), signal);
-      data = result.data;
-      error = result.error;
-    } catch (queryError) {
-      persistPending();
-      if (signal?.aborted) throw queryError;
-      console.warn('Could not verify personal-file references; removals will be retried.', queryError);
-      return;
-    }
-    if (error) {
-      console.warn('Could not verify personal-file references; removals will be retried.', error);
-      persistPending();
-      return;
-    }
-    for (const row of data ?? []) {
-      if (row.deleted_at || !row.payload || typeof row.payload !== 'object') continue;
-      const material = row.payload as ReadingMaterial;
-      for (const file of [...(material.photos ?? []), ...(material.shortVideos ?? []), ...(material.documents ?? [])]) {
-        if (file.storage_path) verifiedLivePaths.add(file.storage_path);
+      const claim = client.rpc('claim_unreferenced_personal_material_files', {
+        p_paths: dueBeforeClaim.map((entry) => entry.path),
+      });
+      const result = await raceAbort(Promise.resolve(signal ? claim.abortSignal(signal) : claim), signal);
+      if (result.error) {
+        console.warn('Could not claim personal-file removals; they will be retried.', result.error);
+        persistPending();
+        return;
       }
+      claimedPaths = result.data ?? [];
+    } catch (claimError) {
+      persistPending();
+      if (signal?.aborted) throw claimError;
+      console.warn('Could not claim personal-file removals; they will be retried.', claimError);
+      return;
     }
   }
-  const due = dueBeforeVerification.filter((entry) => !verifiedLivePaths.has(entry.path));
+  const claimedPathSet = new Set(claimedPaths);
+  for (const entry of dueBeforeClaim) if (!claimedPathSet.has(entry.path)) byPath.delete(entry.path);
+  const due = dueBeforeClaim.filter((entry) => claimedPathSet.has(entry.path));
+  persistPending();
   let failed = false;
   if (due.length) {
     try {
@@ -204,7 +238,7 @@ export async function removeUnreferencedPersonalMaterialFiles(
     }
   }
   const duePaths = new Set(due.map((entry) => entry.path));
-  const remaining = [...byPath.values()].filter((entry) => !verifiedLivePaths.has(entry.path) && (failed || !duePaths.has(entry.path)));
+  const remaining = [...byPath.values()].filter((entry) => failed || !duePaths.has(entry.path));
   try {
     if (remaining.length) localStorage.setItem(storageKey, JSON.stringify(remaining));
     else localStorage.removeItem(storageKey);
