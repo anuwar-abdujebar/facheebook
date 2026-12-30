@@ -392,7 +392,7 @@ async function syncStudyCollectionAttempt<T extends SyncItem>(
       .filter((row) => !row.deleted_at)
       .flatMap((row) => pathsIn(row.payload)));
     for (const item of merged) for (const path of pathsIn(item)) livePaths.add(path);
-    await removeUnreferencedPersonalMaterialFiles(client, userId, previousPaths, livePaths);
+    await removeUnreferencedPersonalMaterialFiles(client, userId, previousPaths, livePaths, signal);
   }
   try {
     localStorage.setItem(`fachee_sync_tombstones_${userId}_${collection}`, JSON.stringify(tombstones));

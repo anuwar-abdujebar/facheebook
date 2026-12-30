@@ -568,7 +568,38 @@ export default function App() {
   const [pomodoroCountDate, setPomodoroCountDate] = useState(() => localDateKey());
   const timerIntervalRef = useRef<number | null>(null);
   const timerDeadlineRef = useRef<number | null>(initialTimer?.deadline ?? null);
-  const scheduledTimerNotificationRef = useRef<{ deadline: number; id: number } | null>(null);
+  const [timerDeadline, setTimerDeadlineState] = useState<number | null>(() => initialTimer?.deadline ?? null);
+  const scheduledTimerNotificationsRef = useRef<Map<number, number>>(new Map());
+  const timerNotificationGenerationRef = useRef(0);
+  const setTimerDeadline = (deadline: number | null) => {
+    timerDeadlineRef.current = deadline;
+    setTimerDeadlineState(deadline);
+  };
+  const readScheduledTimerDeadlines = (): number[] => {
+    try {
+      const raw = localStorage.getItem('fachee_study_timer_scheduled_deadlines');
+      if (raw === null) {
+        const legacy = Number(localStorage.getItem('fachee_study_timer_scheduled_deadline'));
+        return Number.isFinite(legacy) && legacy > 0 ? [legacy] : [];
+      }
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) return parsed.filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+      return [];
+    } catch { return []; }
+  };
+  const cancelTimerAlarm = (deadline: number | null) => {
+    if (deadline === null) return;
+    timerNotificationGenerationRef.current += 1;
+    const id = scheduledTimerNotificationsRef.current.get(deadline)
+      ?? Math.max(1, Math.floor(deadline % 2_147_483_647));
+    scheduledTimerNotificationsRef.current.delete(deadline);
+    try {
+      const remaining = readScheduledTimerDeadlines().filter((scheduled) => scheduled !== deadline);
+      localStorage.setItem('fachee_study_timer_scheduled_deadlines', JSON.stringify(remaining));
+      localStorage.removeItem('fachee_study_timer_scheduled_deadline');
+    } catch { /* Cancellation still proceeds. */ }
+    void cancelStudyTimerNotifications([id]).catch((error) => console.warn('Could not cancel the study timer notification.', error));
+  };
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'prompt' | 'unsupported'>(() =>
     Capacitor.isNativePlatform() ? 'prompt' : typeof window !== 'undefined' && 'Notification' in window ? (Notification.permission === 'default' ? 'prompt' : Notification.permission) : 'unsupported'
   );
@@ -973,23 +1004,18 @@ export default function App() {
     } catch (error) {
       console.warn('Unable to save study timer state', error);
     }
-  }, [timerActive, timerMode, timerSecondsRemaining, completedPomodoros, pomodoroCountDate]);
+  }, [timerActive, timerMode, timerDeadline, timerSecondsRemaining, completedPomodoros, pomodoroCountDate]);
 
   const notifyTimerComplete = (modeJustCompleted: 'focus' | 'break', completedDeadline: number) => {
     const title = modeJustCompleted === 'focus' ? 'Focus session complete!' : 'Break complete!';
     const body = modeJustCompleted === 'focus'
       ? 'Great work. Your break is starting now.'
       : 'Break finished. Ready for another focus session?';
-    let scheduledDeadline = scheduledTimerNotificationRef.current?.deadline ?? null;
-    if (isAndroidApp() && scheduledDeadline === null) {
-      try { scheduledDeadline = Number(localStorage.getItem('fachee_study_timer_scheduled_deadline')); } catch { /* Best-effort duplicate suppression after app restart. */ }
-    }
-    const wasScheduled = scheduledDeadline === completedDeadline;
-    if (wasScheduled) {
-      scheduledTimerNotificationRef.current = null;
-      try { localStorage.removeItem('fachee_study_timer_scheduled_deadline'); } catch { /* Notification still displayed by Android. */ }
-    }
-    else void showAppNotification(title, body, 'fachee-study-timer').catch((error) => {
+    const wasScheduled = isAndroidApp() && (
+      scheduledTimerNotificationsRef.current.has(completedDeadline)
+      || readScheduledTimerDeadlines().includes(completedDeadline)
+    );
+    if (!wasScheduled) void showAppNotification(title, body, 'fachee-study-timer').catch((error) => {
       console.warn('Could not display the study timer notification.', error);
     });
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -999,29 +1025,27 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!timerActive || !isAndroidApp()) return;
+    if (!timerActive || !isAndroidApp() || notificationPermission !== 'granted') return;
     const deadline = timerDeadlineRef.current;
     if (!deadline || deadline <= Date.now()) return;
-    let cancelled = false;
-    let scheduledId: number | null = null;
+    const generation = timerNotificationGenerationRef.current;
     void scheduleStudyTimerNotification(deadline, timerMode).then((id) => {
-      scheduledId = id;
       if (id === null) return;
-      if (cancelled) return cancelStudyTimerNotifications([id]);
-      scheduledTimerNotificationRef.current = { deadline, id };
-      try { localStorage.setItem('fachee_study_timer_scheduled_deadline', String(deadline)); } catch (error) { console.warn('Could not save timer notification state.', error); }
-    }).catch((error) => console.warn('Could not schedule the study timer notification.', error));
-    return () => {
-      cancelled = true;
-      if (scheduledId !== null) {
-        if (scheduledTimerNotificationRef.current?.id === scheduledId) {
-          scheduledTimerNotificationRef.current = null;
-          try { localStorage.removeItem('fachee_study_timer_scheduled_deadline'); } catch { /* Cancellation still proceeds. */ }
-        }
-        void cancelStudyTimerNotifications([scheduledId]).catch((error) => console.warn('Could not cancel the study timer notification.', error));
+      if (generation !== timerNotificationGenerationRef.current
+        || deadline !== timerDeadlineRef.current
+        || !timerActive
+        || notificationPermission !== 'granted') {
+        void cancelStudyTimerNotifications([id]);
+        return;
       }
-    };
-  }, [timerActive, timerMode]);
+      scheduledTimerNotificationsRef.current.set(deadline, id);
+      try {
+        const deadlines = [...new Set([...readScheduledTimerDeadlines(), deadline])].slice(-100);
+        localStorage.setItem('fachee_study_timer_scheduled_deadlines', JSON.stringify(deadlines));
+        localStorage.removeItem('fachee_study_timer_scheduled_deadline');
+      } catch (error) { console.warn('Could not save timer notification state.', error); }
+    }).catch((error) => console.warn('Could not schedule the study timer notification.', error));
+  }, [timerActive, timerMode, timerDeadline, notificationPermission]);
 
   // Deadline-based timer engine: elapsed time is derived from the clock, not interval ticks.
   // This stays accurate when the browser throttles timers in a background tab.
@@ -1032,7 +1056,7 @@ export default function App() {
       return;
     }
     if (!timerDeadlineRef.current) {
-      timerDeadlineRef.current = Date.now() + timerSecondsRemaining * 1000;
+      setTimerDeadline(Date.now() + timerSecondsRemaining * 1000);
     }
     const tick = () => {
       let deadline = timerDeadlineRef.current;
@@ -1055,7 +1079,7 @@ export default function App() {
 
       if (transitions > 0) {
         // Commit the new deadline before state updates so the same expiry cannot be counted twice.
-        timerDeadlineRef.current = deadline;
+        setTimerDeadline(deadline);
         setTimerMode(modeAfterTransitions);
         if (completedFocusSessions > 0) {
           setCompletedPomodoros((count) => count + completedFocusSessions);
@@ -1096,23 +1120,26 @@ export default function App() {
 
   const handleToggleTimer = () => {
     if (timerActive) {
-      timerDeadlineRef.current = null;
+      cancelTimerAlarm(timerDeadlineRef.current);
+      setTimerDeadline(null);
       setTimerActive(false);
     } else {
-      timerDeadlineRef.current = Date.now() + timerSecondsRemaining * 1000;
+      setTimerDeadline(Date.now() + timerSecondsRemaining * 1000);
       setTimerActive(true);
     }
   };
 
   const handleResetTimer = () => {
+    cancelTimerAlarm(timerDeadlineRef.current);
     setTimerActive(false);
-    timerDeadlineRef.current = null;
+    setTimerDeadline(null);
     setTimerSecondsRemaining(timerMode === 'focus' ? 25 * 60 : 5 * 60);
   };
 
   const handleSetTimerMode = (mode: 'focus' | 'break') => {
+    cancelTimerAlarm(timerDeadlineRef.current);
     setTimerActive(false);
-    timerDeadlineRef.current = null;
+    setTimerDeadline(null);
     setTimerMode(mode);
     setTimerSecondsRemaining(mode === 'focus' ? 25 * 60 : 5 * 60);
   };
@@ -1453,9 +1480,10 @@ export default function App() {
   };
 
   const handleStartTimerForMaterial = (material: ReadingMaterial) => {
+    cancelTimerAlarm(timerDeadlineRef.current);
     setTimerMode('focus');
     setTimerSecondsRemaining(25 * 60);
-    timerDeadlineRef.current = Date.now() + 25 * 60 * 1000;
+    setTimerDeadline(Date.now() + 25 * 60 * 1000);
     setTimerActive(true);
     setIsTimerModalOpen(true);
   };
