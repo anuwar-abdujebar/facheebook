@@ -14,6 +14,11 @@ test('createLocalDemoSession returns a usable local dashboard session', () => {
   assert.equal(isLocalDemoSession(session), true);
 });
 
+test('createLocalDemoSession creates a UUID-shaped local demo user ID', () => {
+  const session = createLocalDemoSession('Demo User');
+  assert.match(session.user.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+});
+
 test('isLocalDemoSession rejects a regular Supabase session', () => {
   const session = {
     access_token: 'abc',
