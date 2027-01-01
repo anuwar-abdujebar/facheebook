@@ -53,7 +53,7 @@ export const StudyTimerModal: React.FC<StudyTimerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-5"
+      className="fb-safe-overlay fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-5"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <section

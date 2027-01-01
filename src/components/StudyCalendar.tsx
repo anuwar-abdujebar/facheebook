@@ -233,7 +233,7 @@ export const StudyCalendar: React.FC<StudyCalendarProps> = ({
       </div>
 
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) setIsAddModalOpen(false); }}>
+        <div className="fb-safe-overlay fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) setIsAddModalOpen(false); }}>
           <form
             ref={addEventDialogRef}
             role="dialog"
@@ -241,7 +241,7 @@ export const StudyCalendar: React.FC<StudyCalendarProps> = ({
             aria-labelledby="fb-event-dialog-title"
             tabIndex={-1}
             onSubmit={handleSubmitEvent}
-            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
+            className="max-h-[calc(100dvh-2rem-var(--fb-safe-top)-var(--fb-safe-bottom))] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
           >
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
