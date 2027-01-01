@@ -2492,6 +2492,30 @@ html[data-theme="light"] .fb-home-daily-focus {
   background-image: linear-gradient(145deg, #fffbeb, #ffffff 70%) !important;
 }
 
+html[data-theme="light"] .fb-home-rhythm {
+  color: #f5f5f4 !important;
+  background-image:
+    radial-gradient(ellipse at 100% 0%, rgba(244, 199, 91, .16), transparent 52%),
+    linear-gradient(145deg, #172126, #0b0e10) !important;
+}
+
+html[data-theme="light"] .fb-home-rhythm .text-white,
+html[data-theme="light"] .fb-home-rhythm h2 {
+  color: #f5f5f4 !important;
+}
+
+html[data-theme="light"] .fb-home-rhythm .text-amber-200 {
+  color: #fde68a !important;
+}
+
+html[data-theme="light"] .fb-home-rhythm .text-slate-300 {
+  color: #d6d3d1 !important;
+}
+
+html[data-theme="light"] .fb-home-rhythm .text-slate-500 {
+  color: #a8a29e !important;
+}
+
 html[data-theme="light"] .fb-home-today-link {
   color: #713f12 !important;
 }
