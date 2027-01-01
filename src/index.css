@@ -757,6 +757,13 @@ select option { background: #111619; color: #F5F5F4; }
 }
 html, body, #root { min-height: 100%; }
 html { min-height: 100dvh; overscroll-behavior-y: contain; }
+html, body, #root {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-x: clip;
+}
+html, body { width: 100%; }
+#root { width: 100%; }
 body {
   min-height: 100dvh;
   padding-right: var(--fb-safe-right);
@@ -765,6 +772,7 @@ body {
 #root > div,
 #root > main {
   min-height: 100dvh !important;
+  width: 100%;
 }
 .fb-auth-shell {
   padding-top: calc(2rem + var(--fb-safe-top));

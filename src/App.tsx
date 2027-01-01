@@ -126,6 +126,11 @@ function collectAccountConflicts(noticeConflicts: StudySyncConflict[]) {
 export default function App() {
   const { session, signOut } = useFacheeAuth();
   const isLocalDemoUser = isLocalDemoSession(session);
+  useEffect(() => {
+    window.scrollTo({ left: 0, top: 0, behavior: 'auto' });
+    document.documentElement.scrollLeft = 0;
+    document.body.scrollLeft = 0;
+  }, [session?.user?.id]);
   const loadingFallback = (
     <div role="status" aria-live="polite" className="flex min-h-56 items-center justify-center px-4 py-8">
       <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
