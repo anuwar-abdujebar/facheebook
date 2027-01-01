@@ -2548,7 +2548,7 @@ export default function App() {
       {/* Study Calendar Planner */}
       {isCalendarOpen && (
         <Suspense fallback={loadingFallback}>
-          <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/65 p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCalendarOpen(false); }}>
+          <div className="fb-safe-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-950/65 p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCalendarOpen(false); }} >
             <div ref={calendarDialogRef} role="dialog" aria-modal="true" aria-label="Study calendar" tabIndex={-1} className="w-full max-w-4xl outline-none">
               <div className="mb-3 flex items-center justify-end">
                 <button type="button" onClick={() => setIsCalendarOpen(false)} className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/95 text-slate-600 shadow-sm transition hover:bg-white hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" aria-label="Close study calendar">

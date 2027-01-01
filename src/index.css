@@ -310,7 +310,6 @@ textarea::placeholder {
 }
 
 html { scroll-behavior: smooth; }
-body { padding-bottom: env(safe-area-inset-bottom); }
 @layer base {
   button, input, select, textarea { font: inherit; }
 }
@@ -760,9 +759,20 @@ html, body, #root { min-height: 100%; }
 html { min-height: 100dvh; overscroll-behavior-y: contain; }
 body {
   min-height: 100dvh;
-  padding-top: var(--fb-safe-top);
   padding-right: var(--fb-safe-right);
   padding-left: var(--fb-safe-left);
+}
+#root > div,
+#root > main {
+  min-height: 100dvh !important;
+}
+.fb-auth-shell {
+  padding-top: calc(2rem + var(--fb-safe-top));
+  padding-bottom: calc(2rem + var(--fb-safe-bottom));
+}
+.fb-app-navbar {
+  min-height: calc(68px + var(--fb-safe-top));
+  padding-top: var(--fb-safe-top);
 }
 button, [role="button"], input[type="checkbox"], input[type="radio"] { touch-action: manipulation; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
@@ -792,6 +802,15 @@ html.fb-keyboard-open { scroll-padding-bottom: 1rem; }
   /* Avoid sideways page scrolling from long filenames, URLs or labels. */
   #root { min-width: 0; overflow-wrap: anywhere; }
   pre, code { overflow-wrap: anywhere; }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .fb-safe-overlay {
+    padding-top: max(0.75rem, var(--fb-safe-top));
+    padding-right: max(0.75rem, var(--fb-safe-right));
+    padding-bottom: calc(0.75rem + var(--fb-safe-bottom));
+    padding-left: max(0.75rem, var(--fb-safe-left));
+  }
 }
 
 /* Honor reduced motion and prevent overscroll chaining in long mobile dialogs. */
@@ -1565,7 +1584,7 @@ html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
 
 @media (max-width: 640px) {
   .fb-app-navbar {
-    top: var(--fb-safe-top);
+    top: 0;
     background: rgba(17, 22, 25, .96) !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, .22);
     backdrop-filter: blur(16px);

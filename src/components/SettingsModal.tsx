@@ -25,7 +25,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
 }) => (
   <div
-    className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm sm:p-6"
+    className="fb-safe-overlay fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm sm:p-6"
     onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}
@@ -34,7 +34,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-title"
-      className="fb-settings-panel my-auto w-full max-w-xl overflow-hidden rounded-3xl border border-slate-700 bg-[#111619] text-slate-100 shadow-2xl"
+      className="fb-settings-panel my-auto max-h-[calc(100dvh-1.5rem-var(--fb-safe-top)-var(--fb-safe-bottom))] w-full max-w-xl overflow-y-auto rounded-3xl border border-slate-700 bg-[#111619] text-slate-100 shadow-2xl"
     >
       <header className="flex items-center justify-between border-b border-slate-700 px-5 py-4 sm:px-6">
         <div>

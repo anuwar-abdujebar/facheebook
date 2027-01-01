@@ -271,7 +271,7 @@ Shared from FacheeBook Study Space`;
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-4">
+    <div className="fb-safe-overlay fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-4">
       <div
         role="dialog"
         aria-modal="true"

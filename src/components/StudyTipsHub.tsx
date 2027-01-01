@@ -698,7 +698,7 @@ export const StudyTipsHub: React.FC<StudyTipsHubProps> = ({
       {/* Share a Tip Modal */}
       {isShareModalOpen && (
         <div
-          className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-4"
+          className="fb-safe-overlay fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] sm:p-4"
           onMouseDown={(e) => { if (e.target === e.currentTarget) setIsShareModalOpen(false); }}
         >
           <div role="dialog" aria-modal="true" aria-labelledby="share-tip-title" className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-4 sm:p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150 max-h-[calc(100dvh-1.5rem-var(--fb-safe-top)-var(--fb-safe-bottom))] overflow-y-auto">

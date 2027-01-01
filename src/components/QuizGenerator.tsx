@@ -192,7 +192,7 @@ export const QuizGenerator: React.FC<QuizGeneratorProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] backdrop-blur-sm sm:p-5" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fb-safe-overlay fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-3 pt-[max(0.75rem,var(--fb-safe-top))] pb-[calc(0.75rem+var(--fb-safe-bottom))] backdrop-blur-sm sm:p-5" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section
         ref={dialogRef}
         role="dialog"
